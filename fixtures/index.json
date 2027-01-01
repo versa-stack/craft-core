@@ -2,6 +2,7 @@
   "data-list",
   "data-single",
   "demo-page",
+  "inline-space",
   "locale-fallback",
   "locale-node-wins",
   "locale-site",

@@ -22,6 +22,11 @@ for (const name of JSON.parse(read("index.json"))) {
 }
 ```
 
+Whitespace counts only where a browser shows it. A space at the end of an inline
+element is compared when text follows, so `<strong>Hello </strong>world` differs
+from `<strong>Hello</strong>world`. Whitespace between block elements and at the
+end of a block is ignored.
+
 `normalize` does not compare text outside any element at the top level, nor
 spaces inside a `style` value. `normalize` needs a DOM (`document`). Under Vite, where `import.meta.resolve`
 is unavailable, load the files with `import.meta.glob`.
