@@ -1,4 +1,4 @@
-# @versa-stack/craft-core
+# craft-core
 
 ## What am I looking at
 
@@ -39,6 +39,8 @@ The package is not published to npm yet.
 | `src/store/` | Editor and drop indicator stores |
 | `src/dragCraftNode/` | Drag and drop handling |
 | `tests/` | Unit and packaging tests |
+| `fixtures/` | Page trees and expected HTML shared with the renderers ([how to use](fixtures/README.md)) |
+| `scripts/` | Regenerates the fixtures |
 
 ## Getting started
 
