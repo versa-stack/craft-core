@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
-import { bindableElement, bindableProps, componentProps, storedName } from "../src/bindableProps";
+import { describe, expect, it, vi } from "vitest";
+import { bindableElement, bindableProps, componentProps, plainData, storedName } from "../src/bindableProps";
 import { CraftNodeResolver } from "../src/CraftNodeResolver";
 
 type Row = { framework: string; element: string; props: Record<string, unknown> };
@@ -78,7 +78,7 @@ describe("stored props are bound by one rule in every framework", () => {
     ["style", { "set-property": "x" }],
     ["style", { "to-string": "x" }],
   ])("checks every name in one written form (%#)", (name, value) => {
-    expect(bindableProps({ [name]: value }, undefined, "div")).toEqual({});
+    expect(bindableProps({ [name]: value }, "div")).toEqual({});
   });
 
   it("binds flat style and class values", () => {
@@ -109,6 +109,29 @@ describe("stored props are bound by one rule in every framework", () => {
     const address = " java\tscript:void(0)";
     expect(componentProps({ href: address, to: address }, rules)).toEqual({ to: address });
     expect(componentProps({ href: "app:open" }, rules)).toEqual({ href: "app:open" });
+  });
+
+  it("applies the text key and address rules at every depth", () => {
+    const rules = { props: ["x", "links", "ctaHref"] };
+    const script = "javascript:void(0)";
+    expect(componentProps({ x: { t: ["a"], n: { t: 1 } } }, rules, ["t"])).toEqual({ x: { n: { t: 1 } } });
+    expect(
+      componentProps({ links: [{ label: "a:b", to: script, deep: { imageUrl: [script] } }], ctaHref: script }, rules),
+    ).toEqual({ links: [{ label: "a:b", deep: { imageUrl: [] } }] });
+  });
+
+  it("returns the value itself where nothing is left out", () => {
+    const content = { type: "doc", content: [{ type: "paragraph" }] };
+    expect(componentProps({ content }, { props: ["content"] }).content).toBe(content);
+    expect(plainData(content)).toBe(content);
+  });
+
+  it("says once that a component lists no props", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    componentProps({ a: 1 }, { componentName: "Card" });
+    componentProps({ a: 1 }, { componentName: "Card" });
+    expect(warn.mock.calls).toEqual([[expect.stringContaining('"Card"')]]);
+    warn.mockRestore();
   });
 
   it.each(["constructor", "value-of", "__proto__", "toString"])("finds no inherited name (%#)", (name) => {
