@@ -5,8 +5,14 @@
  */
 const plain = (name: string) => name.toLowerCase().replace(/-/g, "");
 
-/** Read by a framework even where a component declares its props. */
-const ALWAYS_REFUSED = new Set(["__proto__", "key", "ref", "ref_for", "ref_key"]);
+/** Names a framework reads, which data never sets. */
+const FRAMEWORK_NAMES = new Set([
+  "key", "ref", "reffor", "refkey", "children", "is", "innerhtml", "outerhtml", "textcontent", "innertext",
+  "srcdoc", "dangerouslysetinnerhtml", "suppresshydrationwarning",
+]);
+
+/** The only names with a colon that are bound. */
+const COLON_NAMES = new Set(["xlink:href", "xlink:title", "xml:lang", "xml:space", "xmlns:xlink"]);
 
 const words = (list: string) => list.trim().split(/\s+/);
 
@@ -44,8 +50,33 @@ const STYLE_MEMBERS = new Set([
   "length", "parentRule", "setProperty", "removeProperty", "getPropertyValue", "getPropertyPriority", "item",
 ]);
 
-/** Deeper values are not bound. */
+/** Deeper values are left out. */
 const MAX_DEPTH = 256;
+
+/** Keys a framework reads as its own marker. */
+const MARKER_KEY = /^(__v_|\$\$|__proto__$)/;
+
+/**
+ * `value` reduced to plain data: text, numbers, booleans, null, lists and plain
+ * objects, without framework marker keys at any depth. Anything else is left
+ * out. `textKeys` names keys a renderer reads as more than data when they hold
+ * text.
+ */
+export const plainData = (value: unknown, textKeys: string[] = [], above = new Set<object>()): unknown => {
+  if (value === null || ["string", "number", "boolean"].includes(typeof value)) return value;
+  if (typeof value !== "object" || above.size > MAX_DEPTH || above.has(value as object)) return undefined;
+  const list = Array.isArray(value);
+  // A plain object's prototype has none of its own, in this realm or another.
+  const proto = Object.getPrototypeOf(value);
+  if (!list && proto !== null && Object.getPrototypeOf(proto) !== null) return undefined;
+  above.add(value as object);
+  const entries = Object.entries(value as object)
+    .filter(([key, child]) => !MARKER_KEY.test(key) && !(textKeys.includes(key) && typeof child === "string"))
+    .map(([key, child]) => [key, plainData(child, textKeys, above)] as const)
+    .filter(([, child]) => child !== undefined);
+  above.delete(value as object);
+  return list ? entries.map(([, child]) => child) : Object.fromEntries(entries);
+};
 
 const isAllowedUrl = (url: string, painted: boolean): boolean => {
   // Browsers skip spaces and control characters inside a scheme.
@@ -53,16 +84,6 @@ const isAllowedUrl = (url: string, painted: boolean): boolean => {
   const scheme = bare.match(/^([a-z][a-z0-9+.-]*):/i)?.[1].toLowerCase();
   if (!scheme || ["http", "https", "mailto", "tel"].includes(scheme)) return true;
   return painted && (scheme === "blob" || /^data:image\/(png|jpeg|gif|webp|avif|svg\+xml)[;,]/i.test(bare));
-};
-
-/** True if `value` is too deep or holds, at any depth, an object with one of `keys`. */
-const holdsRefusedObject = (value: unknown, keys: string[], seen = new Set<object>(), depth = 0): boolean => {
-  if (!value || typeof value !== "object") return false;
-  if (depth > MAX_DEPTH) return true;
-  if (seen.has(value)) return false;
-  seen.add(value);
-  if (keys.some((key) => Object.prototype.hasOwnProperty.call(value, key))) return true;
-  return Object.values(value).some((child) => holdsRefusedObject(child, keys, seen, depth + 1));
 };
 
 const isScalar = (value: unknown): boolean =>
@@ -97,31 +118,67 @@ const elementMayTake = (prop: string, value: unknown, element: string): boolean 
 };
 
 /**
- * The stored and data-mapped props that may be bound. Every renderer passes its
- * props through here, for elements and for components. `element` is the element
- * that takes the rest, if known.
- *
- * A name a component `declares` may hold any data, so only a name the component
- * never forwards to an element may be declared. `refusedKeys` adds object keys
- * the renderer reads as more than data.
+ * The stored and data-mapped props an element may take. Every renderer passes
+ * the props of an element through here, and those of a component through
+ * `componentProps`. Functions on `on…` names are the host's listeners.
  */
 export const bindableProps = (
   props: Record<string, unknown>,
-  declares: (name: string) => boolean = () => false,
   element = "",
-  refusedKeys: string[] = [],
-): Record<string, unknown> => {
-  const keys = ["__v_isVNode", ...refusedKeys];
-  return Object.fromEntries(
-    // `__proto__` would turn into inherited props where objects are merged.
-    Object.entries(props).filter(
-      ([name, value]) =>
-        !ALWAYS_REFUSED.has(name) &&
-        !holdsRefusedObject(value, keys) &&
-        (declares(name) || elementMayTake(name, value, element)),
-    ),
+  textKeys: string[] = [],
+): Record<string, unknown> =>
+  Object.fromEntries(
+    Object.entries(props).flatMap(([name, value]) => {
+      const data = /^on/.test(name) ? value : plainData(value, textKeys);
+      return data !== undefined && elementMayTake(name, data, element) ? [[name, data]] : [];
+    }),
   );
+
+/** Props whose text a component may bind as an address. */
+const COMPONENT_URL_PROPS = new Set([...URL_PROPS, "data", "to", "from", "values", "by"]);
+
+const SCRIPT_SCHEME = /^(javascript|vbscript|data):/i;
+
+/** True if no text in `data` is an address that runs script. */
+const isHarmlessAddress = (data: unknown, splits: boolean): boolean => {
+  if (typeof data === "string") {
+    const urls = splits ? data.split(/[\s,]+/) : [data];
+    return urls.every((url) => !SCRIPT_SCHEME.test(url.replace(/[^\u0021-\uffff]/g, "")));
+  }
+  return !data || typeof data !== "object" || Object.values(data).every((child) => isHarmlessAddress(child, splits));
 };
+
+/** What a resolver entry says a page may set on its component. */
+export type ComponentPropRules = {
+  /** The props a page may set; no other is passed. */
+  props?: string[];
+  /** Props that name an element, checked with `bindableElement`. */
+  elementProps?: string[];
+  /** URL props that may hold any address. */
+  anyUrlProps?: string[];
+};
+
+/** The stored and data-mapped props a site component takes, as its resolver entry names them. */
+export const componentProps = (
+  props: Record<string, unknown>,
+  rules: ComponentPropRules | undefined,
+  textKeys: string[] = [],
+): Record<string, unknown> =>
+  Object.fromEntries(
+    Object.entries(props).flatMap(([name, value]) => {
+      if (!rules?.props?.includes(name) || name === "__proto__" || FRAMEWORK_NAMES.has(plain(name))) return [];
+      if (!/^[a-z_][\w-]*$/i.test(name) && !COLON_NAMES.has(name)) return [];
+      const data = plainData(value, textKeys);
+      if (data === undefined) return [];
+      if (rules.elementProps?.includes(name)) {
+        const element = bindableElement(data);
+        return element ? [[name, element]] : [];
+      }
+      const url = plain(name);
+      const checked = COMPONENT_URL_PROPS.has(url) && !rules.anyUrlProps?.includes(name);
+      return checked && !isHarmlessAddress(data, url === "srcset") ? [] : [[name, data]];
+    }),
+  );
 
 /**
  * The elements data may name. Not among them: anything that runs code, restyles
@@ -143,9 +200,14 @@ const ELEMENTS = new Set(
 
 /**
  * A component name as stored content or mapped data gives it: only a string
- * names anything, and only the site's resolver or registry gives a component.
+ * names anything, never an inherited member, and only the site's resolver or registry gives a component.
  */
-export const storedName = (name: unknown): string => (typeof name === "string" ? name : "");
+export const storedName = (name: unknown): string => {
+  if (typeof name !== "string") return "";
+  // A renderer may camelize a name before it looks it up.
+  const camelized = name.replace(/-(\w)/g, (_, c: string) => c.toUpperCase());
+  return name in Object.prototype || camelized in Object.prototype ? "" : name;
+};
 
 /** The element to create for a stored name, or null if the name may not become one. */
 export const bindableElement = (name: unknown): string | null => {

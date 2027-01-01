@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { bindableElement, bindableProps } from "../src/bindableProps";
+import { bindableElement, bindableProps, componentProps, storedName } from "../src/bindableProps";
+import { CraftNodeResolver } from "../src/CraftNodeResolver";
 
 type Row = { framework: string; element: string; props: Record<string, unknown> };
 
@@ -11,14 +12,14 @@ const rows: Row[] = JSON.parse(readFileSync(file, "utf-8"));
 
 describe("stored props are bound by one rule in every framework", () => {
   it.each(rows)("binds nothing from table row %#", (row) => {
-    expect(bindableProps(row.props, undefined, row.element)).toEqual({});
+    expect(bindableProps(row.props, row.element)).toEqual({});
   });
 
   it.each(["href", "xlink:href", "xlinkHref", "formAction", "srcSet"])(
     "keeps a web address in %s",
     (name) => {
       const props = { [name]: "https://example.com/a" };
-      expect(bindableProps(props, undefined, "a")).toEqual(props);
+      expect(bindableProps(props, "a")).toEqual(props);
     },
   );
 
@@ -34,8 +35,8 @@ describe("stored props are bound by one rule in every framework", () => {
       onClick: listener,
       "onUpdate:modelValue": listener,
     };
-    expect(bindableProps(props, undefined, "div")).toEqual(props);
-    expect(bindableProps({ srcset: "data:image/png;base64,AA 1x" }, undefined, "img")).toHaveProperty("srcset");
+    expect(bindableProps(props, "div")).toEqual(props);
+    expect(bindableProps({ srcset: "data:image/png;base64,AA 1x" }, "img")).toHaveProperty("srcset");
   });
 
   it.each([
@@ -56,7 +57,7 @@ describe("stored props are bound by one rule in every framework", () => {
     ["addEventListener", "a"],
     ["hasOwnProperty", "a"],
   ])("binds no other value or name (%#)", (name, value) => {
-    expect(bindableProps({ [name]: value }, undefined, "div")).toEqual({});
+    expect(bindableProps({ [name]: value }, "div")).toEqual({});
   });
 
   it("creates named elements only", () => {
@@ -67,26 +68,41 @@ describe("stored props are bound by one rule in every framework", () => {
 
   it("binds named attributes only", () => {
     const named = { "data-a": "1", "aria-label": "a", tabIndex: 0, strokeWidth: 1, htmlFor: "a" };
-    expect(bindableProps({ ...named, other: "a", popover: "a" }, undefined, "div")).toEqual(named);
+    expect(bindableProps({ ...named, other: "a", popover: "a" }, "div")).toEqual(named);
   });
 
   it("binds flat style and class values", () => {
     const props = { style: { color: "red", fontSize: 2 }, class: ["a", "b"], title: null };
-    expect(bindableProps(props, undefined, "div")).toEqual(props);
-    expect(bindableProps({ class: { "a:b": true } }, undefined, "div")).toHaveProperty("class");
+    expect(bindableProps(props, "div")).toEqual(props);
+    expect(bindableProps({ class: { "a:b": true } }, "div")).toHaveProperty("class");
   });
 
-  it("checks declared values for renderer objects and depth", () => {
-    const declares = () => true;
+  it("passes a component only the named props, as plain data", () => {
+    const rules = { props: ["rows", "href", "data", "tag", "ref", "run"], elementProps: ["tag"] };
     const deep = Array.from({ length: 20_000 }).reduce<unknown>((child) => [child], "a");
-    expect(bindableProps({ a: [{ __v_isVNode: true }], b: deep }, declares)).toEqual({});
-    const data = { rows: [{ t: "08:00" }] };
-    expect(bindableProps(data, declares)).toEqual(data);
-    expect(bindableProps(data, declares, "", ["t"])).toEqual({});
+    const props = {
+      rows: [{ t: "08:00", __v_isVNode: true, $$typeof: "a", at: new Date(), f: () => 1 }],
+      data: "a:b",
+      tag: "iframe",
+      ref: "a",
+      run: () => 1,
+      other: "a",
+    };
+    expect(componentProps(props, rules)).toEqual({ rows: [{ t: "08:00" }], data: "a:b" });
+    expect(componentProps(props, rules, ["t"])).toEqual({ rows: [{}], data: "a:b" });
+    expect(componentProps({ rows: deep }, rules)).toHaveProperty("rows");
+    expect(componentProps(props, undefined)).toEqual({});
   });
 
-  it("binds no name a framework reads, declared or not", () => {
-    const declares = () => true;
-    expect(bindableProps({ key: "x", ref: "x", ref_key: "x", data: "a:b" }, declares)).toEqual({ data: "a:b" });
+  it("checks the address in a component's URL props", () => {
+    const rules = { props: ["href", "to"], anyUrlProps: ["to"] };
+    const address = " java\tscript:void(0)";
+    expect(componentProps({ href: address, to: address }, rules)).toEqual({ to: address });
+    expect(componentProps({ href: "app:open" }, rules)).toEqual({ href: "app:open" });
+  });
+
+  it.each(["constructor", "value-of", "__proto__", "toString"])("finds no inherited name (%#)", (name) => {
+    expect(storedName(name)).toBe("");
+    expect(new CraftNodeResolver({}).resolve(name)).toBeUndefined();
   });
 });
