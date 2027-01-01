@@ -12,6 +12,8 @@ export type CraftNodeComponentMap<T = unknown, C = unknown> = {
   rules?: CraftNodeRules;
   slots?: string[];
   slotsProps?: Record<string, string[]>;
+  /** Events of the component, besides DOM events, that a page may handle. */
+  events?: string[];
 } & ComponentPropRules;
 
 export type CraftNodeResolverMap<

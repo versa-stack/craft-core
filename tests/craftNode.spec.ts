@@ -1,6 +1,6 @@
-import { buildNodeEventHandlers, resolveContextProps } from "../src/renderTree";
+import { buildNodeEventHandlers, resolveContextProps, resolveNodeContextProps } from "../src/renderTree";
 import { describe, expect, it } from "vitest";
-import { CraftNode, craftNodeInLink, craftNodeInCanvas, craftNodeIsAncestorOf } from "../src/craftNode";
+import { buildCraftNodeTree, enterLink, CraftNode, craftNodeInLink, craftNodeInCanvas, craftNodeIsAncestorOf } from "../src/craftNode";
 
 const linked = (uuid: string): CraftNode => ({
   uuid,
@@ -68,5 +68,52 @@ describe("stored names in mapping and interactions", () => {
       setBusy: () => undefined,
     });
     expect(Object.keys(handlers)).toEqual(["click"]);
+  });
+});
+
+describe("one broken node or mapping does not cost the page", () => {
+  const node = (uuid: string, ...children: unknown[]) =>
+    ({ uuid, componentName: "div", props: {}, slots: { default: children } }) as never as CraftNode;
+
+  it("leaves out a child that is no node or contains itself", () => {
+    const page = node("page", null, node("ok"));
+    const loop = node("loop");
+    loop.slots.default.push(page);
+    page.slots.default.push(loop);
+    buildCraftNodeTree(page);
+    expect(page.slots.default.map((n) => n.uuid)).toEqual(["ok", "loop"]);
+    expect(loop.slots.default).toEqual([]);
+  });
+
+  it("limits the depth", () => {
+    const page = Array.from({ length: 20_000 }).reduce<CraftNode>((child, _, i) => node(`n${i}`, child), node("leaf"));
+    expect(() => buildCraftNodeTree(page)).not.toThrow();
+  });
+
+  it("ends a link that leads back to itself", () => {
+    const link = { page: "a", node: "b" };
+    expect(enterLink(link, enterLink(link)!)).toBeNull();
+  });
+
+  it("writes own properties only", () => {
+    const map = { data: { "toString.x": "$.x", "a[": "$[", title: "$.x" } };
+    expect(resolveContextProps(map, { data: { x: "1" } })).toMatchObject({ title: "1" });
+    expect(Object.prototype.toString).not.toHaveProperty("x");
+  });
+
+  it("prefills from own fields only", () => {
+    const field = { props: { name: "constructor" } } as never as CraftNode;
+    expect(resolveNodeContextProps(field, { data: {} })).toEqual({});
+  });
+
+  it("handles DOM events and listed events only", () => {
+    const handlers = buildNodeEventHandlers(
+      { interactions: [{ on: "click" }, { on: "saved" }, { on: "other" }] } as never,
+      { dispatch: () => 0 },
+      {},
+      { isBusy: () => false, setBusy: () => undefined },
+      ["saved"],
+    );
+    expect(Object.keys(handlers)).toEqual(["click", "saved"]);
   });
 });

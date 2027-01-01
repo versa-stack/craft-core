@@ -78,6 +78,11 @@ in one place, for every framework.
   `elementProps` names an element; URL props refuse script addresses unless
   named in `anyUrlProps`. Leave renderers and editors out of the map.
 
+- **Pages:** `buildCraftNodeTree` leaves out a child that contains itself or is
+  too deep; `enterLink` ends linked nodes that lead back. A renderer gives each
+  node its own error boundary.
+- **Events:** `buildNodeEventHandlers` takes DOM events and `entry.events`.
+
 A renderer passes as `textKeys` the object keys it reads as more than data when
 they hold text. A dropped value or name gives no message.
 
