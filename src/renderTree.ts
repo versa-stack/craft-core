@@ -1,5 +1,7 @@
 import {
+  createNodeBudget,
   CraftNode,
+  CraftNodeBudget,
   CraftNodeDatasource,
   craftNodeIsCanvas,
   itemsDatasource,
@@ -39,15 +41,20 @@ export const resolveContextProps = <T = unknown, C = unknown>(
   if (!slotsPropsPropsMap) return props;
 
   Object.entries(slotsPropsPropsMap).forEach(([contextKey, fieldMap]) => {
-    const contextData = context[contextKey];
+    const contextData = Object.prototype.hasOwnProperty.call(context, contextKey) ? context[contextKey] : undefined;
     if (contextData === undefined) return;
 
-    Object.entries(fieldMap).forEach(([toPath, mapping]) => {
-      const value = resolver
-        ? resolver.resolvePropertyValue(mapping, contextData)
-        : defaultResolveJSONPath(mapping, contextData);
-      if (value === undefined || isUnsafePath(toPath)) return;
-      setValueByPath(props, toPath, value);
+    Object.entries(fieldMap || {}).forEach(([toPath, mapping]) => {
+      // A wrong path or mapping costs its own prop only.
+      try {
+        const value = resolver
+          ? resolver.resolvePropertyValue(mapping, contextData)
+          : defaultResolveJSONPath(mapping, contextData);
+        if (value === undefined || isUnsafePath(toPath)) return;
+        setValueByPath(props, toPath, value);
+      } catch (e) {
+        console.error(`Mapping to "${toPath}" failed:`, e);
+      }
     });
   });
 
@@ -75,7 +82,8 @@ export const namedFieldPrefill = (
   const value = name
     .split(".")
     .reduce<unknown>(
-      (v, k) => (v == null ? undefined : (v as Record<string, unknown>)[k]),
+      (v, k) =>
+        v != null && Object.prototype.hasOwnProperty.call(v, k) ? (v as Record<string, unknown>)[k] : undefined,
       data,
     );
   if (value !== undefined) resolved.defaultValue = value;
@@ -121,9 +129,10 @@ export type ComputedDataNode = {
 export const computeDataNodes = (
   data: CraftNodeDatasource,
   children: CraftNode[],
+  budget: CraftNodeBudget = createNodeBudget(),
 ): ComputedDataNode[] => {
   if (data.type === "single") {
-    return children.map((childNode) => ({
+    return children.slice(0, budget.take(children.length)).map((childNode) => ({
       key: `${childNode.uuid}-single`,
       craftNode: {
         ...childNode,
@@ -136,23 +145,22 @@ export const computeDataNodes = (
   }
 
   if (data.type === "list") {
-    if (!data.list) return [];
+    if (!Array.isArray(data.list)) return [];
 
-    return children.reduce((acc, childNode) => {
-      return acc.concat(
-        //@ts-expect-error - data.list is only present on the list-typed union member
-        data.list.map((item, index) => ({
-          key: `${childNode.uuid}-data-${index}`,
-          craftNode: {
-            ...childNode,
-            props: {
-              ...childNode.props,
-            },
+    const list = data.list;
+    return children.flatMap((childNode) =>
+      // Only the granted rows are built.
+      list.slice(0, budget.take(list.length)).map((item, index) => ({
+        key: `${childNode.uuid}-data-${index}`,
+        craftNode: {
+          ...childNode,
+          props: {
+            ...childNode.props,
           },
-          dataItem: item || {},
-        })),
-      );
-    }, [] as ComputedDataNode[]);
+        },
+        dataItem: item || {},
+      })),
+    );
   }
 
   return [];
@@ -163,10 +171,11 @@ export const computeSlotChildren = (
   data: CraftNodeDatasource | null | undefined,
   children: CraftNode[],
   slotName: string,
+  budget?: CraftNodeBudget,
 ): ComputedDataNode[] => {
   if (!data) return [];
   if (data.slotName && data.slotName !== slotName) return [];
-  return computeDataNodes(data, children);
+  return computeDataNodes(data, children, budget);
 };
 
 /** The slot names a rendered node receives: resolver-declared non-empty slots, else `default` when anything is slotted. */
@@ -263,24 +272,39 @@ export type CraftNodeEventBusyness = {
   setBusy: (busy: boolean) => void;
 };
 
+const DOM_EVENTS = new Set(
+  (
+    "click dblclick contextmenu mousedown mouseup mouseenter mouseleave mouseover mouseout mousemove " +
+    "pointerdown pointerup pointerenter pointerleave pointermove pointercancel touchstart touchend touchmove " +
+    "touchcancel keydown keyup keypress focus blur focusin focusout input change submit reset invalid select " +
+    "scroll wheel drag dragstart dragend dragenter dragleave dragover drop copy cut paste load error play " +
+    "pause ended toggle animationend transitionend"
+  ).split(" "),
+);
+
 /**
  * Builds the handlers a node's `interactions` declare: each fires the host's
  * `eventsContext.dispatch` with the node, the event name, the call arguments,
  * the bound data item and the runtime helpers. A promise result suppresses
- * repeat fires until it settles.
+ * repeat fires until it settles. A handler is built for a DOM event, or for a
+ * name in `events` from the node's resolver entry.
  */
 export const buildNodeEventHandlers = (
   craftNode: CraftNode,
   ctx: Record<string, unknown>,
   runtime: CraftNodeEventsRuntime,
   busy: CraftNodeEventBusyness,
+  events: string[] = [],
 ): Record<string, (...args: unknown[]) => void> => {
   const dispatch = ctx.dispatch as CraftNodeEventsDispatch | undefined;
   const names = new Set(
     (craftNode?.interactions || [])
       .map((i) => i?.on)
       // A renderer reads `vnode…` and `onVnode…` as its own lifecycle hooks.
-      .filter((on): on is string => typeof on === "string" && !!on && !/^(on-?)?vnode/i.test(on)),
+      .filter(
+        (on): on is string =>
+          typeof on === "string" && (DOM_EVENTS.has(on) || events.includes(on)) && !/^(on-?)?vnode/i.test(on),
+      ),
   );
   if (!dispatch || !names.size) return {};
 

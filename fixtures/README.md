@@ -80,6 +80,13 @@ in one place, for every framework.
   or `to` at any depth. An entry without `props` passes nothing and warns once
   outside production. Leave renderers and editors out of the map.
 
+- **Pages:** `buildCraftNodeTree` leaves out a child that contains itself or is
+  too deep; `enterLink` ends linked nodes that lead back. For each page render, a
+  renderer makes one `createNodeBudget()`, calls `take()` for every node it
+  renders, linked ones included, and passes it to `computeSlotChildren`. A renderer gives each
+  node its own error boundary.
+- **Events:** `buildNodeEventHandlers` takes DOM events and `entry.events`.
+
 A renderer passes as `textKeys` the object keys it reads as more than data when
 they hold anything but a number. A dropped value or name gives no message.
 
