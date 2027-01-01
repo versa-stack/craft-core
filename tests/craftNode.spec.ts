@@ -1,3 +1,4 @@
+import { buildNodeEventHandlers, resolveContextProps } from "../src/renderTree";
 import { describe, expect, it } from "vitest";
 import { CraftNode, craftNodeInLink, craftNodeInCanvas, craftNodeIsAncestorOf } from "../src/craftNode";
 
@@ -51,5 +52,21 @@ describe("craft-core tree functions take a lookup and no store", () => {
     expect(craftNodeInCanvas(lookup, canvas)).toBe(false);
     expect(craftNodeIsAncestorOf(lookup, canvas, grandchild)).toBe(true);
     expect(craftNodeIsAncestorOf(lookup, grandchild, canvas)).toBe(false);
+  });
+});
+
+describe("stored names in mapping and interactions", () => {
+  it("skips a target path it may not write", () => {
+    const map = { data: { "a.constructor.b": "$.x", "prototype": "$.x", title: "$.x" } };
+    expect(resolveContextProps(map, { data: { x: "1" } })).toEqual({ title: "1" });
+  });
+
+  it("binds no interaction named like a lifecycle hook", () => {
+    const node = { interactions: [{ on: "vnodeMounted" }, { on: "onVnodeBeforeMount" }, { on: "click" }] };
+    const handlers = buildNodeEventHandlers(node as never, { dispatch: () => 0 }, {}, {
+      isBusy: () => false,
+      setBusy: () => undefined,
+    });
+    expect(Object.keys(handlers)).toEqual(["click"]);
   });
 });

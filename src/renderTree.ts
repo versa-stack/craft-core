@@ -6,7 +6,7 @@ import {
 } from "./craftNode";
 import CraftNodeResolver, { CraftNodeComponentMap } from "./CraftNodeResolver";
 import { formValues } from "./formValues";
-import { setValueByPath } from "./setValueByPath";
+import { isUnsafePath, setValueByPath } from "./setValueByPath";
 import { JSONPath } from "jsonpath-plus";
 
 /**
@@ -46,7 +46,7 @@ export const resolveContextProps = <T = unknown, C = unknown>(
       const value = resolver
         ? resolver.resolvePropertyValue(mapping, contextData)
         : defaultResolveJSONPath(mapping, contextData);
-      if (value === undefined) return;
+      if (value === undefined || isUnsafePath(toPath)) return;
       setValueByPath(props, toPath, value);
     });
   });
@@ -279,7 +279,8 @@ export const buildNodeEventHandlers = (
   const names = new Set(
     (craftNode?.interactions || [])
       .map((i) => i?.on)
-      .filter((on): on is string => typeof on === "string" && !!on),
+      // A renderer reads `vnode…` and `onVnode…` as its own lifecycle hooks.
+      .filter((on): on is string => typeof on === "string" && !!on && !/^(on-?)?vnode/i.test(on)),
   );
   if (!dispatch || !names.size) return {};
 

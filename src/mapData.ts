@@ -1,5 +1,5 @@
 import { JSONPath } from "jsonpath-plus";
-import { setValueByPath } from "./setValueByPath";
+import { isUnsafePath, setValueByPath } from "./setValueByPath";
 import { CraftDataWrapperPropMap, CraftDataPatch } from "./model";
 import { CraftNodeDatasource } from "./craftNode";
 
@@ -43,6 +43,7 @@ export const mapData = <
   if (mapConfig.type === "single") {
     //@ts-expect-error - patches is narrowed per union member, not through the generic P
     mapConfig.patches.forEach((patch: P) => {
+      if (isUnsafePath(patch.toPath)) return;
       const value = applyPatch(rootData, patch);
       setValueByPath(output.item!, patch.toPath, value);
     });
@@ -50,6 +51,7 @@ export const mapData = <
     output.list = rootData.map((item: any) => {
       const mappedItem: Record<string, unknown> = {};
       mapConfig.patches.forEach((patch) => {
+        if (isUnsafePath(patch.toPath)) return;
         //@ts-expect-error - patch type is not narrowed inside the list branch
         const value = applyPatch(item, patch);
         setValueByPath(mappedItem, patch.toPath, value);

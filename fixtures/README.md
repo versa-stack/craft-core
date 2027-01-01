@@ -62,6 +62,41 @@ elements.
 The shown locale is the node's `locale`, else the site's, falling back to
 `fallbackLocale`.
 
+## Refused props
+
+Stored props are bound by one rule in every framework: `bindableProps`, applied
+to elements and to components, including data-mapped values.
+
+An element takes only named attributes, `data-*` and `aria-*`, and only named
+elements are created (`bindableElement`): no `iframe`, `object`, `embed`,
+animation or custom element.
+
+An element, or a component that forwards its props, takes only text, numbers,
+booleans and listener functions. `style` may also be a flat object, and `class`
+a flat object or a list of text. Declare (`declares`) only the names a component
+reads as data and never forwards; they may hold any data. A renderer passes the
+object keys it reads as more than data as `refusedKeys`.
+
+Never bound, declared or not: a value holding an object with a `__v_isVNode` or
+`refusedKeys` key, or one nested more than 256 levels. A dropped value or name
+gives no message.
+
+`refused-props.json` lists `{ framework, element, props }` rows (`framework` is
+`all`, `vue`, `react` or `solid`). A renderer renders every row, not only its
+own, as a node on `element` and as a component that spreads its props onto
+that element, on the server and in the browser. The result must hold:
+
+- no element matching `[data-raw]`
+- no attribute or property containing `javascript:` or `foreign.invalid`
+- no attribute whose name starts with `on`
+- no error from the framework about the bound props
+
+Where `bindableElement` refuses a row's `element`, render it on `div`. Leave out
+the `body` element where the framework renders into a container.
+
+Ordinary web addresses stay allowed. Create elements only through
+`bindableElement`.
+
 ## Regenerate
 
 Edit or add a `.json` file, list it in `index.json`, then run against a
@@ -74,3 +109,5 @@ scripts/generate-fixtures.sh ../v-craft
 
 A changed `.html` file changes the contract for every renderer. The current files
 come from v-craft commit `6d9f4ac`.
+`unknown-component.html` is written by hand: a name outside the element list
+leaves only the children.
