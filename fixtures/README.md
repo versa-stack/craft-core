@@ -76,7 +76,9 @@ in one place, for every framework.
   from a global registry. Bind their props with `componentProps(props, entry)`:
   only the names in `entry.props`, reduced to plain data (`plainData`).
   `elementProps` names an element; URL props refuse script addresses unless
-  named in `anyUrlProps`. Leave renderers and editors out of the map.
+  named in `anyUrlProps`, also under names ending in `href`, `url`, `src`, `link`
+  or `to` at any depth. An entry without `props` passes nothing and warns once
+  outside production. Leave renderers and editors out of the map.
 
 - **Pages:** `buildCraftNodeTree` leaves out a child that contains itself or is
   too deep; `enterLink` ends linked nodes that lead back. A renderer gives each
@@ -84,7 +86,7 @@ in one place, for every framework.
 - **Events:** `buildNodeEventHandlers` takes DOM events and `entry.events`.
 
 A renderer passes as `textKeys` the object keys it reads as more than data when
-they hold text. A dropped value or name gives no message.
+they hold anything but a number. A dropped value or name gives no message.
 
 `refused-props.json` lists `{ framework, element, props }` rows (`framework` is
 `all`, `vue`, `react` or `solid`). A renderer renders every row, not only its

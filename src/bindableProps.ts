@@ -56,27 +56,57 @@ const MAX_DEPTH = 256;
 /** Keys a framework reads as its own marker. */
 const MARKER_KEY = /^(__v_|\$\$|__proto__$)/;
 
-/**
- * `value` reduced to plain data: text, numbers, booleans, null, lists and plain
- * objects, without framework marker keys at any depth. Anything else is left
- * out. `textKeys` names keys a renderer reads as more than data when they hold
- * text.
- */
-export const plainData = (value: unknown, textKeys: string[] = [], above = new Set<object>()): unknown => {
-  if (value === null || ["string", "number", "boolean"].includes(typeof value)) return value;
-  if (typeof value !== "object" || above.size > MAX_DEPTH || above.has(value as object)) return undefined;
+const SCRIPT_SCHEME = /^(javascript|vbscript|data):/i;
+
+/** Names whose text a component may bind as an address, at any depth. */
+const ADDRESS_NAMES = /(href|url|src|srcset|link|to)$|^(action|formaction|poster|cite|data|from|values|by)$/;
+
+const isScriptAddress = (text: string, splits: boolean): boolean =>
+  (splits ? text.split(/[\s,]+/) : [text]).some((url) => SCRIPT_SCHEME.test(url.replace(/[^\u0021-\uffff]/g, "")));
+
+type Reduction = {
+  textKeys: string[];
+  /** Whether text under an address name is checked. */
+  addresses: boolean;
+  above: Set<object>;
+};
+
+// `key` is the name `value` is held under; `address` is the address name at or above it.
+const reduce = (value: unknown, rules: Reduction, address: string): unknown => {
+  if (typeof value === "string") return address && isScriptAddress(value, address === "srcset") ? undefined : value;
+  if (value === null || typeof value === "number" || typeof value === "boolean") return value;
+  const { textKeys, above } = rules;
+  if (typeof value !== "object" || above.size > MAX_DEPTH || above.has(value)) return undefined;
   const list = Array.isArray(value);
   // A plain object's prototype has none of its own, in this realm or another.
   const proto = Object.getPrototypeOf(value);
   if (!list && proto !== null && Object.getPrototypeOf(proto) !== null) return undefined;
-  above.add(value as object);
-  const entries = Object.entries(value as object)
-    .filter(([key, child]) => !MARKER_KEY.test(key) && !(textKeys.includes(key) && typeof child === "string"))
-    .map(([key, child]) => [key, plainData(child, textKeys, above)] as const)
-    .filter(([, child]) => child !== undefined);
-  above.delete(value as object);
+  above.add(value);
+  let changed = false;
+  const entries: [string, unknown][] = [];
+  Object.entries(value).forEach(([key, child]) => {
+    const name = !list && rules.addresses && ADDRESS_NAMES.test(plain(key)) ? plain(key) : address;
+    const data =
+      MARKER_KEY.test(key) || (textKeys.includes(key) && typeof child !== "number")
+        ? undefined
+        : reduce(child, rules, name);
+    if (data === undefined || !Object.is(data, child)) changed = true;
+    if (data !== undefined) entries.push([key, data]);
+  });
+  above.delete(value);
+  // The object itself where nothing was left out: an editor compares by identity.
+  if (!changed) return value;
   return list ? entries.map(([, child]) => child) : Object.fromEntries(entries);
 };
+
+/**
+ * `value` reduced to plain data: text, numbers, booleans, null, lists and plain
+ * objects, without framework marker keys at any depth. Anything else is left
+ * out. `textKeys` names keys a renderer reads as more than data unless they
+ * hold a number. Returns `value` itself where nothing is left out.
+ */
+export const plainData = (value: unknown, textKeys: string[] = []): unknown =>
+  reduce(value, { textKeys, addresses: false, above: new Set() }, "");
 
 const isAllowedUrl = (url: string, painted: boolean): boolean => {
   // Browsers skip spaces and control characters inside a scheme.
@@ -89,6 +119,11 @@ const isAllowedUrl = (url: string, painted: boolean): boolean => {
 const isScalar = (value: unknown): boolean =>
   value == null || ["string", "number", "boolean"].includes(typeof value);
 
+/** A name as a style declaration or a class object reads it. */
+const camelize = (name: string) => name.replace(/-(\w)/g, (_, c: string) => c.toUpperCase());
+
+const isMember = (name: string): boolean => name in Object.prototype || camelize(name) in Object.prototype;
+
 const isClassName = (value: unknown): boolean => typeof value === "string" && !/["<]/.test(value);
 
 /** What an element may hold: a scalar, or a flat `style` or `class`. */
@@ -99,7 +134,9 @@ const isElementValue = (name: string, value: unknown): boolean => {
   if ((name !== "style" && name !== "class") || Array.isArray(value)) return false;
   return Object.entries(value).every(
     ([key, entry]) =>
-      isScalar(entry) && (name === "class" ? isClassName(key) : STYLE_NAME.test(key) && !STYLE_MEMBERS.has(key)),
+      isScalar(entry) &&
+      !isMember(key) &&
+      (name === "class" ? isClassName(key) : STYLE_NAME.test(key) && !STYLE_MEMBERS.has(camelize(key))),
   );
 };
 
@@ -110,7 +147,8 @@ const elementMayTake = (prop: string, value: unknown, element: string): boolean 
     return typeof value === "function" || (Array.isArray(value) && value.every((v) => typeof v === "function"));
   const name = plain(prop);
   if (!ATTRIBUTES.has(name) && !PREFIXED.test(prop)) return false;
-  if (!isElementValue(name, value)) return false;
+  // The written name: only `style` and `class` themselves may hold more than a scalar.
+  if (!isElementValue(prop, value)) return false;
   if (!URL_PROPS.has(name) || value == null) return true;
   const painted = PAINTED.has(`${element.toLowerCase()} ${name}`);
   const urls = name === "srcset" ? String(value).split(/[\s,]+/) : [String(value)];
@@ -134,22 +172,25 @@ export const bindableProps = (
     }),
   );
 
-/** Props whose text a component may bind as an address. */
-const COMPONENT_URL_PROPS = new Set([...URL_PROPS, "data", "to", "from", "values", "by"]);
+const warned = new Set<string>();
 
-const SCRIPT_SCHEME = /^(javascript|vbscript|data):/i;
-
-/** True if no text in `data` is an address that runs script. */
-const isHarmlessAddress = (data: unknown, splits: boolean): boolean => {
-  if (typeof data === "string") {
-    const urls = splits ? data.split(/[\s,]+/) : [data];
-    return urls.every((url) => !SCRIPT_SCHEME.test(url.replace(/[^\u0021-\uffff]/g, "")));
+/** Says once, outside production, why a component got no props. */
+const warnUnlisted = (component: string, names: string[]) => {
+  try {
+    if (process.env.NODE_ENV === "production") return;
+  } catch {
+    // No `process` without a bundler that replaces it.
   }
-  return !data || typeof data !== "object" || Object.values(data).every((child) => isHarmlessAddress(child, splits));
+  if (warned.has(component)) return;
+  warned.add(component);
+  console.warn(
+    `Component "${component}" lists no props in its resolver entry, so none of these is passed: ${names.join(", ")}`,
+  );
 };
 
 /** What a resolver entry says a page may set on its component. */
 export type ComponentPropRules = {
+  componentName?: string;
   /** The props a page may set; no other is passed. */
   props?: string[];
   /** Props that name an element, checked with `bindableElement`. */
@@ -163,22 +204,29 @@ export const componentProps = (
   props: Record<string, unknown>,
   rules: ComponentPropRules | undefined,
   textKeys: string[] = [],
-): Record<string, unknown> =>
-  Object.fromEntries(
+): Record<string, unknown> => {
+  if (!rules?.props) {
+    const names = Object.keys(props);
+    if (names.length) warnUnlisted(rules?.componentName ?? "without resolver entry", names);
+    return {};
+  }
+  return Object.fromEntries(
     Object.entries(props).flatMap(([name, value]) => {
-      if (!rules?.props?.includes(name) || name === "__proto__" || FRAMEWORK_NAMES.has(plain(name))) return [];
+      if (!rules.props!.includes(name) || name === "__proto__" || FRAMEWORK_NAMES.has(plain(name))) return [];
       if (!/^[a-z_][\w-]*$/i.test(name) && !COLON_NAMES.has(name)) return [];
-      const data = plainData(value, textKeys);
+      if (textKeys.includes(name) && typeof value !== "number") return [];
+      const addresses = !rules.anyUrlProps?.includes(name);
+      const own = addresses && ADDRESS_NAMES.test(plain(name)) ? plain(name) : "";
+      const data = reduce(value, { textKeys, addresses, above: new Set() }, own);
       if (data === undefined) return [];
       if (rules.elementProps?.includes(name)) {
         const element = bindableElement(data);
         return element ? [[name, element]] : [];
       }
-      const url = plain(name);
-      const checked = COMPONENT_URL_PROPS.has(url) && !rules.anyUrlProps?.includes(name);
-      return checked && !isHarmlessAddress(data, url === "srcset") ? [] : [[name, data]];
+      return [[name, data]];
     }),
   );
+};
 
 /**
  * The elements data may name. Not among them: anything that runs code, restyles
