@@ -174,7 +174,7 @@ function renderNodes<T>(
 /**
  * Renders allowlisted nodes and marks from a stored TipTap document through
  * the framework's element factory. `renderRichText` in v-craft and
- * `RichTextView` in craft-react are thin adapters over this walk.
+ * `RichTextView` in react-craft are thin adapters over this walk.
  */
 export function renderRichTextChildren<T>(
   value: unknown,
