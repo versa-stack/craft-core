@@ -77,7 +77,8 @@ in one place, for every framework.
   from a global registry. Bind their props with `componentProps(props, entry, textKeys)`:
   only the names in `entry.props`, reduced to plain data (`plainData`).
   `elementProps` names an element; URL props refuse script addresses unless
-  named in `anyUrlProps`, also under names ending in `href`, `url`, `src`, `link`
+  named in `anyUrlProps`, also under names ending in `href`, `url`, `uri`, `src`,
+  `link`
   or `to`, or their plural, at any depth. An entry without `props` passes nothing
   and warns once
   outside production. Leave renderers and editors out of the map.
@@ -94,9 +95,8 @@ in one place, for every framework.
 - **Events:** `buildNodeEventHandlers` takes DOM events and `entry.events`.
 
 Every renderer passes `textKeys`, the object keys it reads as more than data
-unless they hold a number: `["t"]` for Solid, else `[]`. Leaving out `textKeys`
-or the budget warns once outside production. A dropped value or name gives no
-message.
+unless they hold a number: `["t"]` for Solid, else `[]`. `textKeys` and the
+budget are required parameters. A dropped value or name gives no message.
 
 `refused-props.json` lists `{ framework, element, props }` rows (`framework` is
 `all`, `vue`, `react` or `solid`). A renderer renders every row, not only its

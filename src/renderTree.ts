@@ -1,6 +1,4 @@
-import { warnOnce } from "./devWarning";
 import {
-  createNodeBudget,
   CraftNode,
   CraftNodeBudget,
   CraftNodeDatasource,
@@ -120,15 +118,8 @@ export type ComputedDataNode = {
 export const computeDataNodes = (
   data: CraftNodeDatasource,
   children: CraftNode[],
-  budget?: CraftNodeBudget,
+  budget: CraftNodeBudget,
 ): ComputedDataNode[] => {
-  if (!budget) {
-    warnOnce(
-      "budget",
-      "No node budget was passed, so nested data is not limited. Make one with `createNodeBudget()` for each render.",
-    );
-    budget = createNodeBudget();
-  }
   const { take } = budget;
   if (data.type === "single") {
     return children.slice(0, take(children.length)).map((childNode) => ({
@@ -170,7 +161,7 @@ export const computeSlotChildren = (
   data: CraftNodeDatasource | null | undefined,
   children: CraftNode[],
   slotName: string,
-  budget?: CraftNodeBudget,
+  budget: CraftNodeBudget,
 ): ComputedDataNode[] => {
   if (!data) return [];
   if (data.slotName && data.slotName !== slotName) return [];

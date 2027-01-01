@@ -107,7 +107,7 @@ const reduce = (value: unknown, rules: Reduction, address: string): unknown => {
  * out. `textKeys` names keys a renderer reads as more than data unless they
  * hold a number. Returns `value` itself where nothing is left out.
  */
-export const plainData = (value: unknown, textKeys: string[] = []): unknown =>
+export const plainData = (value: unknown, textKeys: string[]): unknown =>
   reduce(value, { textKeys, addresses: false, above: new Set() }, "");
 
 const isAllowedUrl = (url: string, painted: boolean): boolean => {
@@ -166,13 +166,12 @@ const elementMayTake = (prop: string, value: unknown, element: string): boolean 
  */
 export const bindableProps = (
   props: Record<string, unknown>,
-  element = "",
-  textKeys?: string[],
+  element: string,
+  textKeys: string[],
 ): Record<string, unknown> => {
-  const keys = textKeysOf(textKeys);
   return Object.fromEntries(
     Object.entries(props).flatMap(([name, value]) => {
-      const data = /^on/.test(name) ? value : plainData(value, keys);
+      const data = /^on/.test(name) ? value : plainData(value, textKeys);
       return data !== undefined && elementMayTake(name, data, element) ? [[name, data]] : [];
     }),
   );
@@ -184,16 +183,6 @@ const warnUnlisted = (component: string, names: string[]) =>
     `props:${component}`,
     `Component "${component}" lists no props in its resolver entry, so none of these is passed: ${names.join(", ")}`,
   );
-
-/** A renderer says which keys it reads as more than data, also when there are none. */
-const textKeysOf = (textKeys: string[] | undefined): string[] => {
-  if (textKeys) return textKeys;
-  warnOnce(
-    "textKeys",
-    'No `textKeys` were passed. A Solid renderer passes ["t"]; a renderer that reads no key as more than data passes [].',
-  );
-  return [];
-};
 
 /** What a resolver entry says a page may set on its component. */
 export type ComponentPropRules = {
@@ -210,9 +199,8 @@ export type ComponentPropRules = {
 export const componentProps = (
   props: Record<string, unknown>,
   rules: ComponentPropRules | undefined,
-  textKeys?: string[],
+  textKeys: string[],
 ): Record<string, unknown> => {
-  const keys = textKeysOf(textKeys);
   if (!rules?.props) {
     const names = Object.keys(props);
     if (names.length) warnUnlisted(rules?.componentName ?? "without resolver entry", names);
@@ -222,10 +210,10 @@ export const componentProps = (
     Object.entries(props).flatMap(([name, value]) => {
       if (!rules.props!.includes(name) || name === "__proto__" || FRAMEWORK_NAMES.has(plain(name))) return [];
       if (!/^[a-z_][\w-]*$/i.test(name) && !COLON_NAMES.has(name)) return [];
-      if (keys.includes(name) && typeof value !== "number") return [];
+      if (textKeys.includes(name) && typeof value !== "number") return [];
       const addresses = !rules.anyUrlProps?.includes(name);
       const own = addresses && ADDRESS_NAMES.test(plain(name)) ? plain(name) : "";
-      const data = reduce(value, { textKeys: keys, addresses, above: new Set() }, own);
+      const data = reduce(value, { textKeys, addresses, above: new Set() }, own);
       if (data === undefined) return [];
       if (rules.elementProps?.includes(name)) {
         const element = bindableElement(data);
