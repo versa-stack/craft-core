@@ -8,35 +8,34 @@ const plain = (name: string) => name.toLowerCase().replace(/-/g, "");
 /** Read by a framework even where a component declares its props. */
 const ALWAYS_REFUSED = new Set(["__proto__", "key", "ref", "ref_for", "ref_key"]);
 
-/** Never bound to an element: they parse markup, replace children, or are read by a framework itself. */
-const REFUSED = new Set([
-  // markup and text content
-  "innerhtml", "outerhtml", "textcontent", "innertext", "outertext", "srcdoc", "dangerouslysetinnerhtml",
-  // read by React, Vue or Solid
-  "key", "ref", "reffor", "refkey", "children", "is", "suppresshydrationwarning",
-  // change what every relative address means
-  "protocol", "xmlbase",
-  // methods of the element
-  "setattribute", "addeventlistener", "hasownproperty",
-]);
+const words = (list: string) => list.trim().split(/\s+/);
 
-/** The only names with a colon that are bound. */
-const COLON_NAMES = new Set(["xlink:href", "xlink:title", "xml:lang", "xml:space", "xmlns:xlink"]);
+/** The attributes an element takes from data, besides `data-*` and `aria-*`; compared as `plain` names. */
+const ATTRIBUTES = new Set(
+  words(`
+    id class classname style title lang dir role tabindex hidden translate spellcheck draggable accesskey
+    href target rel download hreflang type src srcset sizes alt width height loading decoding crossorigin
+    referrerpolicy fetchpriority poster controls autoplay loop muted playsinline preload media kind srclang
+    label default action method enctype novalidate autocomplete autofocus name value defaultvalue
+    defaultchecked placeholder required readonly disabled checked selected multiple min max step minlength
+    maxlength pattern rows cols wrap for htmlfor form formaction formmethod formnovalidate formtarget
+    formenctype accept capture inputmode enterkeyhint list size colspan rowspan headers scope span start
+    reversed datetime cite open low high optimum
+    viewbox preserveaspectratio xmlns focusable fill fill-opacity fill-rule clip-rule stroke stroke-width
+    stroke-linecap stroke-linejoin stroke-opacity stroke-dasharray d cx cy r rx ry x y x1 x2 y1 y2 points
+    transform opacity offset stop-color stop-opacity gradientunits gradienttransform text-anchor
+    dominant-baseline font-size font-family font-weight
+    xlink:href xlinkhref xlink:title xml:lang xml:space xmlns:xlink
+  `).map((name) => name.replace(/-/g, "")),
+);
 
-/** Properties of a link that rewrite the host of its address. */
-const ADDRESS_PARTS = new Set(["host", "hostname", "port", "username", "password"]);
-
-/** `to`, `from`, `values` and `by` are what SVG animations write into a link. */
-const URL_PROPS = new Set([
-  "href", "src", "action", "formaction", "xlink:href", "xlinkhref", "poster", "data", "to", "from", "values", "by",
-  "srcset", "imagesrcset", "ping", "cite", "background", "manifest", "codebase", "longdesc",
-]);
+const URL_PROPS = new Set(["href", "src", "srcset", "action", "formaction", "xlink:href", "xlinkhref", "poster", "cite"]);
 
 /** Where the browser only paints what the URL holds, so inline images and blobs run nothing. */
-const PAINTED = new Set(["img src", "img srcset", "video poster"]);
+const PAINTED = new Set(["img src", "img srcset", "source srcset", "video poster"]);
 
-/** An attribute name: a letter or `_` first, then letters, digits, `_ . : -`. */
-const NAME = /^[a-z_][\w.:-]*$/i;
+/** `data-*` and `aria-*`, in the written form only. */
+const PREFIXED = /^(data|aria)-[a-z0-9_.-]+$/i;
 
 const STYLE_NAME = /^(--|-?[a-z])[\w-]*$/i;
 
@@ -66,14 +65,6 @@ const holdsRefusedObject = (value: unknown, keys: string[], seen = new Set<objec
   return Object.values(value).some((child) => holdsRefusedObject(child, keys, seen, depth + 1));
 };
 
-const isRefusedName = (name: string, value: unknown): boolean => {
-  if (!NAME.test(name)) return true;
-  // A function is the host's own listener, e.g. `onUpdate:modelValue`.
-  if (name.includes(":") && !COLON_NAMES.has(name) && !(name.startsWith("on") && typeof value === "function"))
-    return true;
-  return REFUSED.has(plain(name));
-};
-
 const isScalar = (value: unknown): boolean =>
   value == null || ["string", "number", "boolean"].includes(typeof value);
 
@@ -92,21 +83,17 @@ const isElementValue = (name: string, value: unknown): boolean => {
 };
 
 const elementMayTake = (prop: string, value: unknown, element: string): boolean => {
-  const name = plain(prop);
-  const tag = element.toLowerCase();
-  // `text` replaces the content of elements such as `a`; a component may read it from `$attrs`.
-  if (name === "text" && element) return false;
-  if (ADDRESS_PARTS.has(name) && ["", "a", "area"].includes(tag)) return false;
   // Stored content cannot hold a function, so a listener is the host's own.
   // Vue merges handlers a node carries twice into an array.
-  if (name.startsWith("on"))
+  if (/^on[A-Z:a-z-]+$/.test(prop))
     return typeof value === "function" || (Array.isArray(value) && value.every((v) => typeof v === "function"));
+  const name = plain(prop);
+  if (!ATTRIBUTES.has(name) && !PREFIXED.test(prop)) return false;
   if (!isElementValue(name, value)) return false;
   if (!URL_PROPS.has(name) || value == null) return true;
-  const text = String(value);
-  const painted = PAINTED.has(`${tag} ${name}`);
-  const separator = name === "values" ? /;/ : /srcset$|^ping$/.test(name) ? /[\s,]+/ : null;
-  return (separator ? text.split(separator) : [text]).every((url) => isAllowedUrl(url, painted));
+  const painted = PAINTED.has(`${element.toLowerCase()} ${name}`);
+  const urls = name === "srcset" ? String(value).split(/[\s,]+/) : [String(value)];
+  return urls.every((url) => isAllowedUrl(url, painted));
 };
 
 /**
@@ -131,13 +118,28 @@ export const bindableProps = (
       ([name, value]) =>
         !ALWAYS_REFUSED.has(name) &&
         !holdsRefusedObject(value, keys) &&
-        (declares(name) || (!isRefusedName(name, value) && elementMayTake(name, value, element))),
+        (declares(name) || elementMayTake(name, value, element)),
     ),
   );
 };
 
-/** Elements that run code, restyle the page or change where it leads. */
-const REFUSED_ELEMENTS = ["script", "base", "meta", "link", "style"];
+/**
+ * The elements data may name. Not among them: anything that runs code, restyles
+ * the page, embeds another document or rewrites attributes; a site offers its
+ * own component for those.
+ */
+const ELEMENTS = new Set(
+  words(`
+    a abbr address area article aside audio b bdi bdo blockquote br button canvas caption cite code col
+    colgroup data datalist dd del details dfn dialog div dl dt em fieldset figcaption figure footer form
+    h1 h2 h3 h4 h5 h6 header hgroup hr i img input ins kbd label legend li main map mark menu meter nav
+    ol optgroup option output p picture pre progress q rp rt ruby s samp search section select small
+    source span strong sub summary sup table tbody td textarea tfoot th thead time tr track u ul var
+    video wbr
+    svg g path circle ellipse line polyline polygon rect text tspan defs lineargradient radialgradient
+    stop clippath mask pattern symbol use title desc
+  `),
+);
 
 /**
  * A component name as stored content or mapped data gives it: only a string
@@ -148,5 +150,5 @@ export const storedName = (name: unknown): string => (typeof name === "string" ?
 /** The element to create for a stored name, or null if the name may not become one. */
 export const bindableElement = (name: unknown): string | null => {
   const text = storedName(name);
-  return /^[a-z][a-z0-9-]*$/i.test(text) && !REFUSED_ELEMENTS.includes(text.toLowerCase()) ? text : null;
+  return ELEMENTS.has(text.toLowerCase()) ? text : null;
 };

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { bindableProps } from "../src/bindableProps";
+import { bindableElement, bindableProps } from "../src/bindableProps";
 
 type Row = { framework: string; element: string; props: Record<string, unknown> };
 
@@ -14,7 +14,7 @@ describe("stored props are bound by one rule in every framework", () => {
     expect(bindableProps(row.props, undefined, row.element)).toEqual({});
   });
 
-  it.each(["href", "xlink:href", "xlinkHref", "formAction", "srcSet", "imageSrcSet", "ping"])(
+  it.each(["href", "xlink:href", "xlinkHref", "formAction", "srcSet"])(
     "keeps a web address in %s",
     (name) => {
       const props = { [name]: "https://example.com/a" };
@@ -36,7 +36,6 @@ describe("stored props are bound by one rule in every framework", () => {
     };
     expect(bindableProps(props, undefined, "div")).toEqual(props);
     expect(bindableProps({ srcset: "data:image/png;base64,AA 1x" }, undefined, "img")).toHaveProperty("srcset");
-    expect(bindableProps({ host: "a" }, undefined, "div")).toHaveProperty("host");
   });
 
   it.each([
@@ -58,6 +57,17 @@ describe("stored props are bound by one rule in every framework", () => {
     ["hasOwnProperty", "a"],
   ])("binds no other value or name (%#)", (name, value) => {
     expect(bindableProps({ [name]: value }, undefined, "div")).toEqual({});
+  });
+
+  it("creates named elements only", () => {
+    expect(["p", "H1", "svg", "foreignObject", "iframe", "x-card"].map((n) => bindableElement(n))).toEqual([
+      "p", "H1", "svg", null, null, null,
+    ]);
+  });
+
+  it("binds named attributes only", () => {
+    const named = { "data-a": "1", "aria-label": "a", tabIndex: 0, strokeWidth: 1, htmlFor: "a" };
+    expect(bindableProps({ ...named, other: "a", popover: "a" }, undefined, "div")).toEqual(named);
   });
 
   it("binds flat style and class values", () => {
