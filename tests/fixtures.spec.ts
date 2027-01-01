@@ -61,4 +61,9 @@ describe("normalize", () => {
     expect(normalize("<p><b>a</b> <i>b</i></p>")).toBe("<p><b>a</b> <i>b</i></p>");
     expect(normalize("<pre><b>a</b>\n</pre>")).toBe("<pre><b>a</b>\n</pre>");
   });
+
+  it("keeps non-breaking spaces", () => {
+    expect(normalize("<p>&nbsp;</p>")).toBe("<p>\u00a0</p>");
+    expect(normalize("<p>a&nbsp;</p>")).toBe("<p>a\u00a0</p>");
+  });
 });

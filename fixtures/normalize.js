@@ -12,6 +12,10 @@
 const escape = (s) =>
   s.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 
+// HTML whitespace only: `\s` and `trim()` would also take non-breaking spaces.
+const isBlank = (s) => /^[ \t\n\r\f]*$/.test(s);
+const trimTrailing = (s) => s.replace(/[ \t\n\r\f]+$/, "");
+
 const BLOCKS = new Set(
   ("address article aside blockquote caption dd details dialog div dl dt fieldset " +
     "figcaption figure footer form h1 h2 h3 h4 h5 h6 header hr li main nav ol p pre " +
@@ -26,7 +30,7 @@ const atBlockEdge = (node, side, root) => {
   for (let n = node; n !== root; n = n.parentNode) {
     for (let s = n[side]; s; s = s[side]) {
       if (s.nodeType === 1) return isBlock(s);
-      if (s.nodeType === 3 && s.textContent.trim()) return false;
+      if (s.nodeType === 3 && !isBlank(s.textContent)) return false;
     }
     if (n.parentNode === root || isBlock(n.parentNode)) return true;
   }
@@ -37,7 +41,7 @@ const shownText = (node, root) => {
   const text = node.textContent || "";
   if (node.parentNode.closest("pre,textarea")) return text;
   const endsBlock = atBlockEdge(node, "nextSibling", root);
-  if (text.trim()) return endsBlock ? text.replace(/\s+$/, "") : text;
+  if (!isBlank(text)) return endsBlock ? trimTrailing(text) : text;
   return endsBlock || atBlockEdge(node, "previousSibling", root) ? "" : text;
 };
 
@@ -55,7 +59,7 @@ export const normalize = (html) => {
       )
       .map((a) => [
         a.name,
-        a.name === "style" ? a.value.replace(/\s+/g, "").replace(/;?$/, ";") : a.value,
+        a.name === "style" ? a.value.replace(/[ \t\n\r\f]+/g, "").replace(/;?$/, ";") : a.value,
       ])
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([k, v]) => ` ${k}="${escape(v)}"`)
