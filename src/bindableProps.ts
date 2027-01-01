@@ -89,6 +89,11 @@ const isAllowedUrl = (url: string, painted: boolean): boolean => {
 const isScalar = (value: unknown): boolean =>
   value == null || ["string", "number", "boolean"].includes(typeof value);
 
+/** A name as a style declaration or a class object reads it. */
+const camelize = (name: string) => name.replace(/-(\w)/g, (_, c: string) => c.toUpperCase());
+
+const isMember = (name: string): boolean => name in Object.prototype || camelize(name) in Object.prototype;
+
 const isClassName = (value: unknown): boolean => typeof value === "string" && !/["<]/.test(value);
 
 /** What an element may hold: a scalar, or a flat `style` or `class`. */
@@ -99,7 +104,9 @@ const isElementValue = (name: string, value: unknown): boolean => {
   if ((name !== "style" && name !== "class") || Array.isArray(value)) return false;
   return Object.entries(value).every(
     ([key, entry]) =>
-      isScalar(entry) && (name === "class" ? isClassName(key) : STYLE_NAME.test(key) && !STYLE_MEMBERS.has(key)),
+      isScalar(entry) &&
+      !isMember(key) &&
+      (name === "class" ? isClassName(key) : STYLE_NAME.test(key) && !STYLE_MEMBERS.has(camelize(key))),
   );
 };
 
@@ -110,7 +117,8 @@ const elementMayTake = (prop: string, value: unknown, element: string): boolean 
     return typeof value === "function" || (Array.isArray(value) && value.every((v) => typeof v === "function"));
   const name = plain(prop);
   if (!ATTRIBUTES.has(name) && !PREFIXED.test(prop)) return false;
-  if (!isElementValue(name, value)) return false;
+  // The written name: only `style` and `class` themselves may hold more than a scalar.
+  if (!isElementValue(prop, value)) return false;
   if (!URL_PROPS.has(name) || value == null) return true;
   const painted = PAINTED.has(`${element.toLowerCase()} ${name}`);
   const urls = name === "srcset" ? String(value).split(/[\s,]+/) : [String(value)];

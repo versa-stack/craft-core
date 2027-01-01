@@ -71,6 +71,16 @@ describe("stored props are bound by one rule in every framework", () => {
     expect(bindableProps({ ...named, other: "a", popover: "a" }, "div")).toEqual(named);
   });
 
+  it.each([
+    ["s-tyle", { a: "b" }],
+    ["CLASS", { a: true }],
+    ["class", { toString: "x" }],
+    ["style", { "set-property": "x" }],
+    ["style", { "to-string": "x" }],
+  ])("checks every name in one written form (%#)", (name, value) => {
+    expect(bindableProps({ [name]: value }, undefined, "div")).toEqual({});
+  });
+
   it("binds flat style and class values", () => {
     const props = { style: { color: "red", fontSize: 2 }, class: ["a", "b"], title: null };
     expect(bindableProps(props, "div")).toEqual(props);
