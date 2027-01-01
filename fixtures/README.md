@@ -64,27 +64,29 @@ The shown locale is the node's `locale`, else the site's, falling back to
 
 ## Refused props
 
-Stored props are bound by one rule in every framework: `bindableProps`, applied
-to elements and to components, including data-mapped values.
+Stored content and service data are data: only what is named passes. One rule,
+in one place, for every framework.
 
-An element takes only named attributes, `data-*` and `aria-*`, and only named
-elements are created (`bindableElement`): no `iframe`, `object`, `embed`,
-animation or custom element.
+- **Elements:** create them with `bindableElement`; there is no `iframe`,
+  `object`, `embed`, animation or custom element. Bind their props with
+  `bindableProps(props, element)`: named attributes, `data-*` and `aria-*`, with
+  text, numbers and booleans. `style` may be a flat object, `class` a flat
+  object or a list of text. Functions on `on…` names are the host's listeners.
+- **Components:** take them only from the resolver map the site passes, never
+  from a global registry. Bind their props with `componentProps(props, entry)`:
+  only the names in `entry.props`, reduced to plain data (`plainData`).
+  `elementProps` names an element; URL props refuse script addresses unless
+  named in `anyUrlProps`, also under names ending in `href`, `url`, `src`, `link`
+  or `to` at any depth. An entry without `props` passes nothing and warns once
+  outside production. Leave renderers and editors out of the map.
 
-An element, or a component that forwards its props, takes only text, numbers,
-booleans and listener functions. `style` may also be a flat object, and `class`
-a flat object or a list of text. Declare (`declares`) only the names a component
-reads as data and never forwards; they may hold any data. A renderer passes the
-object keys it reads as more than data as `refusedKeys`.
-
-Never bound, declared or not: a value holding an object with a `__v_isVNode` or
-`refusedKeys` key, or one nested more than 256 levels. A dropped value or name
-gives no message.
+A renderer passes as `textKeys` the object keys it reads as more than data when
+they hold anything but a number. A dropped value or name gives no message.
 
 `refused-props.json` lists `{ framework, element, props }` rows (`framework` is
 `all`, `vue`, `react` or `solid`). A renderer renders every row, not only its
 own, as a node on `element` and as a component that spreads its props onto
-that element, on the server and in the browser. The result must hold:
+that element, through `bindableProps`, on the server and in the browser. The result must hold:
 
 - no element matching `[data-raw]`
 - no attribute or property containing `javascript:` or `foreign.invalid`
