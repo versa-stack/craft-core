@@ -12,14 +12,14 @@ const rows: Row[] = JSON.parse(readFileSync(file, "utf-8"));
 
 describe("stored props are bound by one rule in every framework", () => {
   it.each(rows)("binds nothing from table row %#", (row) => {
-    expect(bindableProps(row.props, row.element)).toEqual({});
+    expect(bindableProps(row.props, row.element, [])).toEqual({});
   });
 
   it.each(["href", "xlink:href", "xlinkHref", "formAction", "srcSet"])(
     "keeps a web address in %s",
     (name) => {
       const props = { [name]: "https://example.com/a" };
-      expect(bindableProps(props, "a")).toEqual(props);
+      expect(bindableProps(props, "a", [])).toEqual(props);
     },
   );
 
@@ -35,8 +35,8 @@ describe("stored props are bound by one rule in every framework", () => {
       onClick: listener,
       "onUpdate:modelValue": listener,
     };
-    expect(bindableProps(props, "div")).toEqual(props);
-    expect(bindableProps({ srcset: "data:image/png;base64,AA 1x" }, "img")).toHaveProperty("srcset");
+    expect(bindableProps(props, "div", [])).toEqual(props);
+    expect(bindableProps({ srcset: "data:image/png;base64,AA 1x" }, "img", [])).toHaveProperty("srcset");
   });
 
   it.each([
@@ -57,7 +57,7 @@ describe("stored props are bound by one rule in every framework", () => {
     ["addEventListener", "a"],
     ["hasOwnProperty", "a"],
   ])("binds no other value or name (%#)", (name, value) => {
-    expect(bindableProps({ [name]: value }, "div")).toEqual({});
+    expect(bindableProps({ [name]: value }, "div", [])).toEqual({});
   });
 
   it("creates named elements only", () => {
@@ -68,7 +68,7 @@ describe("stored props are bound by one rule in every framework", () => {
 
   it("binds named attributes only", () => {
     const named = { "data-a": "1", "aria-label": "a", tabIndex: 0, strokeWidth: 1, htmlFor: "a" };
-    expect(bindableProps({ ...named, other: "a", popover: "a" }, "div")).toEqual(named);
+    expect(bindableProps({ ...named, other: "a", popover: "a" }, "div", [])).toEqual(named);
   });
 
   it.each([
@@ -78,13 +78,13 @@ describe("stored props are bound by one rule in every framework", () => {
     ["style", { "set-property": "x" }],
     ["style", { "to-string": "x" }],
   ])("checks every name in one written form (%#)", (name, value) => {
-    expect(bindableProps({ [name]: value }, "div")).toEqual({});
+    expect(bindableProps({ [name]: value }, "div", [])).toEqual({});
   });
 
   it("binds flat style and class values", () => {
     const props = { style: { color: "red", fontSize: 2 }, class: ["a", "b"], title: null };
-    expect(bindableProps(props, "div")).toEqual(props);
-    expect(bindableProps({ class: { "a:b": true } }, "div")).toHaveProperty("class");
+    expect(bindableProps(props, "div", [])).toEqual(props);
+    expect(bindableProps({ class: { "a:b": true } }, "div", [])).toHaveProperty("class");
   });
 
   it("passes a component only the named props, as plain data", () => {
@@ -98,17 +98,17 @@ describe("stored props are bound by one rule in every framework", () => {
       run: () => 1,
       other: "a",
     };
-    expect(componentProps(props, rules)).toEqual({ rows: [{ t: "08:00" }], data: "a:b" });
+    expect(componentProps(props, rules, [])).toEqual({ rows: [{ t: "08:00" }], data: "a:b" });
     expect(componentProps(props, rules, ["t"])).toEqual({ rows: [{}], data: "a:b" });
-    expect(componentProps({ rows: deep }, rules)).toHaveProperty("rows");
-    expect(componentProps(props, undefined)).toEqual({});
+    expect(componentProps({ rows: deep }, rules, [])).toHaveProperty("rows");
+    expect(componentProps(props, undefined, [])).toEqual({});
   });
 
   it("checks the address in a component's URL props", () => {
     const rules = { props: ["href", "to"], anyUrlProps: ["to"] };
     const address = " java\tscript:void(0)";
-    expect(componentProps({ href: address, to: address }, rules)).toEqual({ to: address });
-    expect(componentProps({ href: "app:open" }, rules)).toEqual({ href: "app:open" });
+    expect(componentProps({ href: address, to: address }, rules, [])).toEqual({ to: address });
+    expect(componentProps({ href: "app:open" }, rules, [])).toEqual({ href: "app:open" });
   });
 
   it("applies the text key and address rules at every depth", () => {
@@ -116,20 +116,20 @@ describe("stored props are bound by one rule in every framework", () => {
     const script = "javascript:void(0)";
     expect(componentProps({ x: { t: ["a"], n: { t: 1 } } }, rules, ["t"])).toEqual({ x: { n: { t: 1 } } });
     expect(
-      componentProps({ links: [{ label: "a:b", to: script, deep: { imageUrl: [script] } }], ctaHref: script }, rules),
+      componentProps({ links: [{ label: "a:b", to: script, deep: { imageUrl: [script] } }], ctaHref: script }, rules, []),
     ).toEqual({ links: [{ label: "a:b", deep: { imageUrl: [] } }] });
   });
 
   it("returns the value itself where nothing is left out", () => {
     const content = { type: "doc", content: [{ type: "paragraph" }] };
-    expect(componentProps({ content }, { props: ["content"] }).content).toBe(content);
-    expect(plainData(content)).toBe(content);
+    expect(componentProps({ content }, { props: ["content"] }, []).content).toBe(content);
+    expect(plainData(content, [])).toBe(content);
   });
 
   it("says once that a component lists no props", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    componentProps({ a: 1 }, { componentName: "Card" });
-    componentProps({ a: 1 }, { componentName: "Card" });
+    componentProps({ a: 1 }, { componentName: "Card" }, []);
+    componentProps({ a: 1 }, { componentName: "Card" }, []);
     expect(warn.mock.calls).toEqual([[expect.stringContaining('"Card"')]]);
     warn.mockRestore();
   });
@@ -153,21 +153,5 @@ describe("names and warnings", () => {
     expect(bindableProps({ name: "a" }, "img", [])).toEqual({});
     expect(bindableProps({ NAME: "a" }, "FORM", [])).toEqual({});
     expect(bindableProps({ name: "a" }, "input", [])).toEqual({ name: "a" });
-  });
-
-  it("says once that no textKeys or budget were passed", async () => {
-    vi.resetModules();
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const rule = await import("../src/bindableProps");
-    const tree = await import("../src/renderTree");
-    rule.bindableProps({}, "div");
-    rule.componentProps({}, { props: [] });
-    tree.computeSlotChildren({ type: "list", list: [] }, [], "default");
-    tree.computeSlotChildren({ type: "list", list: [] }, [], "default");
-    expect(warn.mock.calls.map(([m]) => String(m).split(" ").slice(0, 2).join(" "))).toEqual([
-      "No `textKeys`",
-      "No node",
-    ]);
-    warn.mockRestore();
   });
 });
