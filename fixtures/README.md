@@ -69,26 +69,34 @@ in one place, for every framework.
 
 - **Elements:** create them with `bindableElement`; there is no `iframe`,
   `object`, `embed`, animation or custom element. Bind their props with
-  `bindableProps(props, element)`: named attributes, `data-*` and `aria-*`, with
+  `bindableProps(props, element, textKeys)`: named attributes, `data-*` and `aria-*`, with
   text, numbers and booleans. `style` may be a flat object, `class` a flat
-  object or a list of text. Functions on `on…` names are the host's listeners.
+  object or a list of text. An `img` or `form` takes no
+  `name`. Functions on `on…` names are the host's listeners.
 - **Components:** take them only from the resolver map the site passes, never
-  from a global registry. Bind their props with `componentProps(props, entry)`:
+  from a global registry. Bind their props with `componentProps(props, entry, textKeys)`:
   only the names in `entry.props`, reduced to plain data (`plainData`).
   `elementProps` names an element; URL props refuse script addresses unless
   named in `anyUrlProps`, also under names ending in `href`, `url`, `src`, `link`
-  or `to` at any depth. An entry without `props` passes nothing and warns once
+  or `to`, or their plural, at any depth. An entry without `props` passes nothing
+  and warns once
   outside production. Leave renderers and editors out of the map.
 
 - **Pages:** `buildCraftNodeTree` leaves out a child that contains itself or is
-  too deep; `enterLink` ends linked nodes that lead back. For each page render, a
-  renderer makes one `createNodeBudget()`, calls `take()` for every node it
-  renders, linked ones included, and passes it to `computeSlotChildren`. A renderer gives each
+  too deep; `enterLink` ends linked nodes that lead back. A renderer makes one
+  `createNodeBudget()` for each render, on a server one per request, and passes
+  it to every `computeSlotChildren` call. That call takes its rows from the
+  budget itself: call `take()` only for the other nodes rendered, linked ones
+  included, never again for a returned row. Where only part of a page renders
+  again, make a new budget for that part: taking from the old one again would
+  lose nodes. That part is then limited on its own. A renderer gives each
   node its own error boundary.
 - **Events:** `buildNodeEventHandlers` takes DOM events and `entry.events`.
 
-A renderer passes as `textKeys` the object keys it reads as more than data when
-they hold anything but a number. A dropped value or name gives no message.
+Every renderer passes `textKeys`, the object keys it reads as more than data
+unless they hold a number: `["t"]` for Solid, else `[]`. Leaving out `textKeys`
+or the budget warns once outside production. A dropped value or name gives no
+message.
 
 `refused-props.json` lists `{ framework, element, props }` rows (`framework` is
 `all`, `vue`, `react` or `solid`). A renderer renders every row, not only its

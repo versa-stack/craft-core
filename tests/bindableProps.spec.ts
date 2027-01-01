@@ -139,3 +139,35 @@ describe("stored props are bound by one rule in every framework", () => {
     expect(new CraftNodeResolver({}).resolve(name)).toBeUndefined();
   });
 });
+
+describe("names and warnings", () => {
+  it("checks plural address names", () => {
+    const rules = { props: ["links", "urls"] };
+    expect(componentProps({ links: ["javascript:void(0)", "a"], urls: ["a:b"] }, rules, [])).toEqual({
+      links: ["a"],
+      urls: ["a:b"],
+    });
+  });
+
+  it("binds no name on an image or a form", () => {
+    expect(bindableProps({ name: "a" }, "img", [])).toEqual({});
+    expect(bindableProps({ NAME: "a" }, "FORM", [])).toEqual({});
+    expect(bindableProps({ name: "a" }, "input", [])).toEqual({ name: "a" });
+  });
+
+  it("says once that no textKeys or budget were passed", async () => {
+    vi.resetModules();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const rule = await import("../src/bindableProps");
+    const tree = await import("../src/renderTree");
+    rule.bindableProps({}, "div");
+    rule.componentProps({}, { props: [] });
+    tree.computeSlotChildren({ type: "list", list: [] }, [], "default");
+    tree.computeSlotChildren({ type: "list", list: [] }, [], "default");
+    expect(warn.mock.calls.map(([m]) => String(m).split(" ").slice(0, 2).join(" "))).toEqual([
+      "No `textKeys`",
+      "No node",
+    ]);
+    warn.mockRestore();
+  });
+});

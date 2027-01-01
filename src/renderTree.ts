@@ -1,3 +1,4 @@
+import { warnOnce } from "./devWarning";
 import {
   createNodeBudget,
   CraftNode,
@@ -129,10 +130,18 @@ export type ComputedDataNode = {
 export const computeDataNodes = (
   data: CraftNodeDatasource,
   children: CraftNode[],
-  budget: CraftNodeBudget = createNodeBudget(),
+  budget?: CraftNodeBudget,
 ): ComputedDataNode[] => {
+  if (!budget) {
+    warnOnce(
+      "budget",
+      "No node budget was passed, so nested data is not limited. Make one with `createNodeBudget()` for each render.",
+    );
+    budget = createNodeBudget();
+  }
+  const { take } = budget;
   if (data.type === "single") {
-    return children.slice(0, budget.take(children.length)).map((childNode) => ({
+    return children.slice(0, take(children.length)).map((childNode) => ({
       key: `${childNode.uuid}-single`,
       craftNode: {
         ...childNode,
@@ -150,7 +159,7 @@ export const computeDataNodes = (
     const list = data.list;
     return children.flatMap((childNode) =>
       // Only the granted rows are built.
-      list.slice(0, budget.take(list.length)).map((item, index) => ({
+      list.slice(0, take(list.length)).map((item, index) => ({
         key: `${childNode.uuid}-data-${index}`,
         craftNode: {
           ...childNode,
