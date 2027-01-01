@@ -22,7 +22,8 @@ for (const name of JSON.parse(read("index.json"))) {
 }
 ```
 
-`normalize` needs a DOM (`document`). Under Vite, where `import.meta.resolve`
+`normalize` does not compare text outside any element at the top level, nor
+spaces inside a `style` value. `normalize` needs a DOM (`document`). Under Vite, where `import.meta.resolve`
 is unavailable, load the files with `import.meta.glob`.
 
 ## Input
