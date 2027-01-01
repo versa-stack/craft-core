@@ -62,6 +62,28 @@ elements.
 The shown locale is the node's `locale`, else the site's, falling back to
 `fallbackLocale`.
 
+## Refused props
+
+Stored props are bound by one rule in every framework: `bindableProps`, applied
+to elements and to components, including data-mapped values. A React or Solid
+renderer calls it without `declares`.
+
+`refused-props.json` lists `{ framework, element, props }` rows (`framework` is
+`all`, `vue`, `react` or `solid`). A renderer renders every row, not only its
+own, as a node on `element` and as a component that spreads its props onto
+that element, on the server and in the browser. The result must hold:
+
+- no element matching `[data-raw]`
+- no attribute or property containing `javascript:` or `foreign.invalid`
+- no attribute whose name starts with `on`
+- no error from the framework
+
+Ordinary web addresses stay allowed. Create elements only through
+`bindableElement`.
+
+A value holding an object with a `t` or `__v_isVNode` key, at any depth, is not
+bound.
+
 ## Regenerate
 
 Edit or add a `.json` file, list it in `index.json`, then run against a
