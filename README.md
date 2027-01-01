@@ -65,6 +65,9 @@ The syntax is a subset of RFC 9535:
 - names (`$.a.b`, `$['a.b']`), indexes (`[0]`, `[-1]`) and `[*]`;
 - filters: `[?(@.a)]` (true-like), `[?(@.a==true)]`, `[?(@.a=='x' || @.a=='y')]`.
 
+A compared text with round brackets or `||` in it gives no match, such as
+`[?(@.name=='Shop (EU)')]`.
+
 Anything else gives no match, including `..`, `&&`, other comparisons, slices and `[(...)]`.
 
 Limits: 300 characters and 32 segments per path. Without `..`, the work grows with the
