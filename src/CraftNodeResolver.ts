@@ -1,4 +1,4 @@
-import { JSONPath } from "jsonpath-plus";
+import { readFirst } from "./readPath";
 import { type ComponentPropRules, storedName } from "./bindableProps";
 import { CraftNode, craftNodeIsCanvas, CraftNodeRules } from "./craftNode";
 
@@ -29,7 +29,7 @@ export type ResolveComponentHook<C = unknown> = (
 /**
  * Lets a consuming app interpret a `slotsPropsPropsMap` mapping value however
  * it likes (e.g. a formatter/transform pipeline) instead of the plain
- * JSONPath default. `defaultResolve` runs a JSONPath against `contextData` —
+ * path default. `defaultResolve` reads a path from `contextData` —
  * call it directly for the bare-string case, or as a source-value primitive
  * within a richer mapping shape.
  */
@@ -65,10 +65,7 @@ export class CraftNodeResolver<T = unknown, C = unknown> {
   }
 
   resolvePropertyValue(mapping: unknown, contextData: any): unknown {
-    const defaultResolve = (path: string): unknown => {
-      const matches = JSONPath({ path, json: contextData, resultType: "value" });
-      return matches.length ? matches[0] : undefined;
-    };
+    const defaultResolve = (path: string): unknown => readFirst(path, contextData);
 
     if (this.resolvePropertyValueHook) {
       return this.resolvePropertyValueHook(mapping, contextData, defaultResolve);
