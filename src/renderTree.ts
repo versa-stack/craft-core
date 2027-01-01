@@ -9,7 +9,7 @@ import {
 import CraftNodeResolver, { CraftNodeComponentMap } from "./CraftNodeResolver";
 import { formValues } from "./formValues";
 import { isUnsafePath, setValueByPath } from "./setValueByPath";
-import { JSONPath } from "jsonpath-plus";
+import { readFirst } from "./readPath";
 
 /**
  * A bag of named context buckets available to a node, e.g. the scoped slot
@@ -17,19 +17,9 @@ import { JSONPath } from "jsonpath-plus";
  */
 export type CraftNodePropsContext = Record<string, Record<string, unknown>>;
 
-/** Default, resolver-less behavior: bare JSONPath lookup, no formatting. */
-const defaultResolveJSONPath = (
-  mapping: unknown,
-  contextData: unknown,
-): unknown => {
-  if (typeof mapping !== "string") return undefined;
-  const matches = JSONPath({
-    path: mapping,
-    json: contextData as object,
-    resultType: "value",
-  });
-  return matches.length ? matches[0] : undefined;
-};
+/** Default, resolver-less behavior: bare path lookup, no formatting. */
+const defaultResolvePath = (mapping: unknown, contextData: unknown): unknown =>
+  typeof mapping === "string" ? readFirst(mapping, contextData) : undefined;
 
 /** Resolves a node's `slotsPropsPropsMap` bindings against the render context. */
 export const resolveContextProps = <T = unknown, C = unknown>(
@@ -49,7 +39,7 @@ export const resolveContextProps = <T = unknown, C = unknown>(
       try {
         const value = resolver
           ? resolver.resolvePropertyValue(mapping, contextData)
-          : defaultResolveJSONPath(mapping, contextData);
+          : defaultResolvePath(mapping, contextData);
         if (value === undefined || isUnsafePath(toPath)) return;
         setValueByPath(props, toPath, value);
       } catch (e) {

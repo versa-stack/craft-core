@@ -1,4 +1,4 @@
-import { JSONPath } from "jsonpath-plus";
+import { readMatches } from "./readPath";
 import { v4 as uuidv4 } from "uuid";
 import CraftNodeResolver from "./CraftNodeResolver";
 
@@ -25,7 +25,7 @@ export type CraftNode = {
   slots: Record<string, CraftNode[]>;
   /**
    * bucket -> { targetPropPath: mapping }. `mapping` is opaque to v-craft: a
-   * bare string is resolved as a JSONPath by default, anything else is only
+   * bare string is resolved as a path (`readPath`) by default, anything else is only
    * meaningful if the app's `CraftNodeResolver` registers
    * `onResolvePropertyValue` to interpret it (see CraftNodeResolver.ts).
    */
@@ -42,7 +42,7 @@ export type CraftNode = {
   /** A linked instance: renders the resolved subtree of `node` on `page`, read-only, and serializes as the link alone. */
   link?: CraftNodeLink;
   /**
-   * JSONPath into the enclosing data item (`context.data`): the node's children
+   * Path into the enclosing data item (`context.data`): the node's children
    * repeat once per entry, as for a list datasource. A list inside a list item,
    * e.g. a facet's values. A datasource in `nodeDataMap` takes precedence.
    */
@@ -81,12 +81,9 @@ export const itemsDatasource = (
   item: unknown,
 ): CraftNodeDatasource | undefined => {
   if (!craftNode.dataItems || item == null) return undefined;
-  let found: unknown;
-  try {
-    found = JSONPath({ path: craftNode.dataItems, json: item as object, wrap: false });
-  } catch (e) {
-    console.error(`Data path of node "${craftNode.uuid}" failed:`, e);
-  }
+  const matches = readMatches(craftNode.dataItems, item);
+  // One match that is a list gives its entries.
+  const found = matches.length > 1 ? matches : matches[0];
   return { type: "list", list: Array.isArray(found) ? found : found == null ? [] : [found] };
 };
 
