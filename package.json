@@ -27,10 +27,12 @@
     ".": {
       "types": "./dist/types/index.d.ts",
       "import": "./dist/craft-core.es.js"
-    }
+    },
+    "./fixtures/*": "./fixtures/*"
   },
   "files": [
-    "dist"
+    "dist",
+    "fixtures"
   ],
   "sideEffects": false,
   "dependencies": {
