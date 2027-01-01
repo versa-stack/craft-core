@@ -33,11 +33,46 @@ describe("stored props are bound by one rule in every framework", () => {
       "xml:lang": "de",
       onClick: listener,
       "onUpdate:modelValue": listener,
-      content: { type: "doc", content: [] },
     };
     expect(bindableProps(props, undefined, "div")).toEqual(props);
     expect(bindableProps({ srcset: "data:image/png;base64,AA 1x" }, undefined, "img")).toHaveProperty("srcset");
     expect(bindableProps({ host: "a" }, undefined, "div")).toHaveProperty("host");
+  });
+
+  it.each([
+    ["title", ["a"]],
+    ["title", { toString: "x" }],
+    ["style", { color: ["a"] }],
+    ["style", { length: "1" }],
+    ["style", { "0": "a" }],
+    ["style", [{ color: "red" }]],
+    ["class", ['a"']],
+    ["class", [["a"]]],
+    ["class", { a: {} }],
+    ["classList", { a: true }],
+    ["content", () => undefined],
+    ["", "a"],
+    ["a\u0000", "a"],
+    ["setAttribute", "a"],
+    ["addEventListener", "a"],
+    ["hasOwnProperty", "a"],
+  ])("binds no other value or name (%#)", (name, value) => {
+    expect(bindableProps({ [name]: value }, undefined, "div")).toEqual({});
+  });
+
+  it("binds flat style and class values", () => {
+    const props = { style: { color: "red", fontSize: 2 }, class: ["a", "b"], title: null };
+    expect(bindableProps(props, undefined, "div")).toEqual(props);
+    expect(bindableProps({ class: { "a:b": true } }, undefined, "div")).toHaveProperty("class");
+  });
+
+  it("checks declared values for renderer objects and depth", () => {
+    const declares = () => true;
+    const deep = Array.from({ length: 20_000 }).reduce<unknown>((child) => [child], "a");
+    expect(bindableProps({ a: [{ __v_isVNode: true }], b: deep }, declares)).toEqual({});
+    const data = { rows: [{ t: "08:00" }] };
+    expect(bindableProps(data, declares)).toEqual(data);
+    expect(bindableProps(data, declares, "", ["t"])).toEqual({});
   });
 
   it("binds no name a framework reads, declared or not", () => {

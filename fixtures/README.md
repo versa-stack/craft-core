@@ -65,8 +65,18 @@ The shown locale is the node's `locale`, else the site's, falling back to
 ## Refused props
 
 Stored props are bound by one rule in every framework: `bindableProps`, applied
-to elements and to components, including data-mapped values. A React or Solid
-renderer calls it without `declares`.
+to elements and to components, including data-mapped values.
+
+An element, or a component that forwards its props, takes only text, numbers,
+booleans and listener functions. `style` may also be a flat object, and `class`
+a flat object or a list of text. Declare (`declares`) only the names a component
+reads as data and never forwards; they may hold any data. A renderer passes the
+object keys it reads as more than data as `refusedKeys`.
+
+Never bound, declared or not: a value holding an object with a `__v_isVNode` or
+`refusedKeys` key, or one nested more than 256 levels. Undeclared names with a
+colon are dropped, except `xlink:href`, `xlink:title`, `xml:lang`, `xml:space`,
+`xmlns:xlink` and listener functions. A dropped value gives no message.
 
 `refused-props.json` lists `{ framework, element, props }` rows (`framework` is
 `all`, `vue`, `react` or `solid`). A renderer renders every row, not only its
@@ -76,13 +86,13 @@ that element, on the server and in the browser. The result must hold:
 - no element matching `[data-raw]`
 - no attribute or property containing `javascript:` or `foreign.invalid`
 - no attribute whose name starts with `on`
-- no error from the framework
+- no error from the framework about the bound props
+
+Render each row inside a parent that fits its element: `set` and `animate` in
+`svg`. Leave out the `body` row where the framework renders into a container.
 
 Ordinary web addresses stay allowed. Create elements only through
 `bindableElement`.
-
-A value holding an object with a `t` or `__v_isVNode` key, at any depth, is not
-bound.
 
 ## Regenerate
 
