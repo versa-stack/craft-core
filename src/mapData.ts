@@ -1,7 +1,10 @@
-import { JSONPath } from "jsonpath-plus";
+import { readMatches } from "./readPath";
 import { isUnsafePath, setValueByPath } from "./setValueByPath";
 import { CraftDataWrapperPropMap, CraftDataPatch } from "./model";
 import { CraftNodeDatasource } from "./craftNode";
+
+/** Every match of `path`; undefined where there is no data to read. */
+const read = (path: string, data: unknown): any => (data == null ? undefined : readMatches(path, data));
 
 export const mapData = <
   M extends CraftDataWrapperPropMap = CraftDataWrapperPropMap<any, any>,
@@ -28,10 +31,7 @@ export const mapData = <
       patchSource = childRef;
     }
 
-    const value =
-      patch.type === "single"
-        ? JSONPath({ path: patch.fromPath, json: patchSource, resultType: "value" })
-        : JSONPath({ path: patch.fromPath, json: patchSource });
+    const value = read(patch.fromPath, patchSource);
     return value ?? patch.defaultValue ?? null;
   };
 
@@ -45,13 +45,7 @@ export const mapData = <
     }
   };
 
-  const rootData = attempt(
-    () =>
-      mapConfig.type === "single"
-        ? JSONPath({ path: mapConfig.fromPath, json: data, resultType: "value" })
-        : JSONPath({ path: mapConfig.fromPath, json: data }),
-    [] as any,
-  );
+  const rootData = attempt(() => read(mapConfig.fromPath, data), [] as any);
 
   const mapInto = (target: Record<string, unknown>, source: unknown) =>
     (Array.isArray(mapConfig.patches) ? mapConfig.patches : []).forEach((patch) =>
