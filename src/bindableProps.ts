@@ -1,3 +1,5 @@
+import { warnOnce } from "./devWarning";
+
 /**
  * One rule for stored and data-mapped props in every framework. Names are
  * compared lower-cased and without `-`, since a renderer may turn `a-b` into
@@ -59,7 +61,7 @@ const MARKER_KEY = /^(__v_|\$\$|__proto__$)/;
 const SCRIPT_SCHEME = /^(javascript|vbscript|data):/i;
 
 /** Names whose text a component may bind as an address, at any depth. */
-const ADDRESS_NAMES = /(href|url|src|srcset|link|to)$|^(action|formaction|poster|cite|data|from|values|by)$/;
+const ADDRESS_NAMES = /(hrefs?|urls?|uris?|srcs?|srcsets?|links?|to)$|^(action|formaction|poster|cite|data|from|values|by)$/;
 
 const isScriptAddress = (text: string, splits: boolean): boolean =>
   (splits ? text.split(/[\s,]+/) : [text]).some((url) => SCRIPT_SCHEME.test(url.replace(/[^\u0021-\uffff]/g, "")));
@@ -147,6 +149,8 @@ const elementMayTake = (prop: string, value: unknown, element: string): boolean 
     return typeof value === "function" || (Array.isArray(value) && value.every((v) => typeof v === "function"));
   const name = plain(prop);
   if (!ATTRIBUTES.has(name) && !PREFIXED.test(prop)) return false;
+  // The name of an image or a form becomes a member of `document`.
+  if (name === "name" && ["img", "form"].includes(element.toLowerCase())) return false;
   // The written name: only `style` and `class` themselves may hold more than a scalar.
   if (!isElementValue(prop, value)) return false;
   if (!URL_PROPS.has(name) || value == null) return true;
@@ -163,29 +167,32 @@ const elementMayTake = (prop: string, value: unknown, element: string): boolean 
 export const bindableProps = (
   props: Record<string, unknown>,
   element = "",
-  textKeys: string[] = [],
-): Record<string, unknown> =>
-  Object.fromEntries(
+  textKeys?: string[],
+): Record<string, unknown> => {
+  const keys = textKeysOf(textKeys);
+  return Object.fromEntries(
     Object.entries(props).flatMap(([name, value]) => {
-      const data = /^on/.test(name) ? value : plainData(value, textKeys);
+      const data = /^on/.test(name) ? value : plainData(value, keys);
       return data !== undefined && elementMayTake(name, data, element) ? [[name, data]] : [];
     }),
   );
+};
 
-const warned = new Set<string>();
-
-/** Says once, outside production, why a component got no props. */
-const warnUnlisted = (component: string, names: string[]) => {
-  try {
-    if (process.env.NODE_ENV === "production") return;
-  } catch {
-    // No `process` without a bundler that replaces it.
-  }
-  if (warned.has(component)) return;
-  warned.add(component);
-  console.warn(
+/** Says once why a component got no props. */
+const warnUnlisted = (component: string, names: string[]) =>
+  warnOnce(
+    `props:${component}`,
     `Component "${component}" lists no props in its resolver entry, so none of these is passed: ${names.join(", ")}`,
   );
+
+/** A renderer says which keys it reads as more than data, also when there are none. */
+const textKeysOf = (textKeys: string[] | undefined): string[] => {
+  if (textKeys) return textKeys;
+  warnOnce(
+    "textKeys",
+    'No `textKeys` were passed. A Solid renderer passes ["t"]; a renderer that reads no key as more than data passes [].',
+  );
+  return [];
 };
 
 /** What a resolver entry says a page may set on its component. */
@@ -203,8 +210,9 @@ export type ComponentPropRules = {
 export const componentProps = (
   props: Record<string, unknown>,
   rules: ComponentPropRules | undefined,
-  textKeys: string[] = [],
+  textKeys?: string[],
 ): Record<string, unknown> => {
+  const keys = textKeysOf(textKeys);
   if (!rules?.props) {
     const names = Object.keys(props);
     if (names.length) warnUnlisted(rules?.componentName ?? "without resolver entry", names);
@@ -214,10 +222,10 @@ export const componentProps = (
     Object.entries(props).flatMap(([name, value]) => {
       if (!rules.props!.includes(name) || name === "__proto__" || FRAMEWORK_NAMES.has(plain(name))) return [];
       if (!/^[a-z_][\w-]*$/i.test(name) && !COLON_NAMES.has(name)) return [];
-      if (textKeys.includes(name) && typeof value !== "number") return [];
+      if (keys.includes(name) && typeof value !== "number") return [];
       const addresses = !rules.anyUrlProps?.includes(name);
       const own = addresses && ADDRESS_NAMES.test(plain(name)) ? plain(name) : "";
-      const data = reduce(value, { textKeys, addresses, above: new Set() }, own);
+      const data = reduce(value, { textKeys: keys, addresses, above: new Set() }, own);
       if (data === undefined) return [];
       if (rules.elementProps?.includes(name)) {
         const element = bindableElement(data);
