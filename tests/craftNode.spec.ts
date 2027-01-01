@@ -1,6 +1,7 @@
-import { buildNodeEventHandlers, resolveContextProps, resolveNodeContextProps } from "../src/renderTree";
+import { buildNodeEventHandlers, computeSlotChildren, resolveContextProps, resolveNodeContextProps } from "../src/renderTree";
 import { describe, expect, it } from "vitest";
-import { buildCraftNodeTree, enterLink, CraftNode, craftNodeInLink, craftNodeInCanvas, craftNodeIsAncestorOf } from "../src/craftNode";
+import { buildCraftNodeTree, createNodeBudget, enterLink, MAX_PAGE_NODES, CraftNode, craftNodeInLink, craftNodeInCanvas, craftNodeIsAncestorOf } from "../src/craftNode";
+import { mapData } from "../src/mapData";
 
 const linked = (uuid: string): CraftNode => ({
   uuid,
@@ -115,5 +116,22 @@ describe("one broken node or mapping does not cost the page", () => {
       ["saved"],
     );
     expect(Object.keys(handlers)).toEqual(["click", "saved"]);
+  });
+
+  it("keeps the other patches beside a broken one", () => {
+    const patch = { patchSource: "value", toPath: "a", value: 1, fromPath: "$", type: "single" };
+    const config = (patches: unknown) => ({ type: "single", fromPath: "$", patches }) as never;
+    expect(mapData({}, config([null, { ...patch, toPath: null }, patch]), null).item).toEqual({ a: 1 });
+    expect(() => mapData({}, config(undefined), null)).not.toThrow();
+  });
+
+  it("limits the nodes of one page render", () => {
+    const budget = createNodeBudget(5);
+    const rows = { type: "list" as const, list: Array.from({ length: 100 }, () => ({})) };
+    const slot = [node("a"), node("b")];
+    expect(computeSlotChildren(rows, slot, "default", budget)).toHaveLength(5);
+    expect(computeSlotChildren(rows, slot, "default", budget)).toHaveLength(0);
+    const page = node("page", ...Array.from({ length: MAX_PAGE_NODES + 5 }, (_, i) => node(`n${i}`)));
+    expect(buildCraftNodeTree(page).slots.default).toHaveLength(MAX_PAGE_NODES - 1);
   });
 });

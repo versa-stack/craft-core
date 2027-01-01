@@ -81,7 +81,9 @@ in one place, for every framework.
   outside production. Leave renderers and editors out of the map.
 
 - **Pages:** `buildCraftNodeTree` leaves out a child that contains itself or is
-  too deep; `enterLink` ends linked nodes that lead back. A renderer gives each
+  too deep; `enterLink` ends linked nodes that lead back. For each page render, a
+  renderer makes one `createNodeBudget()`, calls `take()` for every node it
+  renders, linked ones included, and passes it to `computeSlotChildren`. A renderer gives each
   node its own error boundary.
 - **Events:** `buildNodeEventHandlers` takes DOM events and `entry.events`.
 

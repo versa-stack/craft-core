@@ -231,12 +231,40 @@ export const craftNodeCanBeSiblingOf = <T = unknown, C = unknown>(
 /** Nodes nested deeper are left out. */
 export const MAX_NODE_DEPTH = 128;
 
+/** The nodes one page holds or renders; the rest is left out. */
+export const MAX_PAGE_NODES = 20_000;
+
+/** What is left of the nodes one render of a page may produce. */
+export type CraftNodeBudget = {
+  /** Takes up to `count` nodes and returns how many were granted. */
+  take: (count?: number) => number;
+};
+
+/** A renderer makes one for each page render and takes every node it renders from it. */
+export const createNodeBudget = (limit = MAX_PAGE_NODES): CraftNodeBudget => {
+  let left = limit;
+  let told = false;
+  return {
+    take: (count = 1) => {
+      const granted = Math.min(count, left);
+      left -= granted;
+      if (granted < count && !told) {
+        told = true;
+        console.error(`The page has more than ${limit} nodes; the rest was left out.`);
+      }
+      return granted;
+    },
+  };
+};
+
 /**
  * Fills in missing ids and parent links. A child that is no node, contains
  * itself or is nested too deep is left out; the rest of the page stays.
  */
 export const buildCraftNodeTree = (craftNode: CraftNode): CraftNode => {
   const above = new Set<CraftNode>();
+  const budget = createNodeBudget();
+  budget.take();
   const build = (node: CraftNode) => {
     if (!node.uuid) {
       node.uuid = uuidv4();
@@ -246,7 +274,7 @@ export const buildCraftNodeTree = (craftNode: CraftNode): CraftNode => {
     above.add(node);
     Object.entries(node.slots).forEach(([name, children]) => {
       node.slots[name] = (Array.isArray(children) ? children : []).filter((child) => {
-        if (!child || typeof child !== "object" || above.has(child) || above.size >= MAX_NODE_DEPTH) {
+        if (!child || typeof child !== "object" || above.has(child) || above.size >= MAX_NODE_DEPTH || !budget.take()) {
           console.error(`A child of node "${node.uuid}" was left out of slot "${name}".`);
           return false;
         }

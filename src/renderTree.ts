@@ -1,5 +1,7 @@
 import {
+  createNodeBudget,
   CraftNode,
+  CraftNodeBudget,
   CraftNodeDatasource,
   craftNodeIsCanvas,
   itemsDatasource,
@@ -127,9 +129,10 @@ export type ComputedDataNode = {
 export const computeDataNodes = (
   data: CraftNodeDatasource,
   children: CraftNode[],
+  budget: CraftNodeBudget = createNodeBudget(),
 ): ComputedDataNode[] => {
   if (data.type === "single") {
-    return children.map((childNode) => ({
+    return children.slice(0, budget.take(children.length)).map((childNode) => ({
       key: `${childNode.uuid}-single`,
       craftNode: {
         ...childNode,
@@ -144,21 +147,20 @@ export const computeDataNodes = (
   if (data.type === "list") {
     if (!Array.isArray(data.list)) return [];
 
-    return children.reduce((acc, childNode) => {
-      return acc.concat(
-        //@ts-expect-error - data.list is only present on the list-typed union member
-        data.list.map((item, index) => ({
-          key: `${childNode.uuid}-data-${index}`,
-          craftNode: {
-            ...childNode,
-            props: {
-              ...childNode.props,
-            },
+    const list = data.list;
+    return children.flatMap((childNode) =>
+      // Only the granted rows are built.
+      list.slice(0, budget.take(list.length)).map((item, index) => ({
+        key: `${childNode.uuid}-data-${index}`,
+        craftNode: {
+          ...childNode,
+          props: {
+            ...childNode.props,
           },
-          dataItem: item || {},
-        })),
-      );
-    }, [] as ComputedDataNode[]);
+        },
+        dataItem: item || {},
+      })),
+    );
   }
 
   return [];
@@ -169,10 +171,11 @@ export const computeSlotChildren = (
   data: CraftNodeDatasource | null | undefined,
   children: CraftNode[],
   slotName: string,
+  budget?: CraftNodeBudget,
 ): ComputedDataNode[] => {
   if (!data) return [];
   if (data.slotName && data.slotName !== slotName) return [];
-  return computeDataNodes(data, children);
+  return computeDataNodes(data, children, budget);
 };
 
 /** The slot names a rendered node receives: resolver-declared non-empty slots, else `default` when anything is slotted. */

@@ -54,11 +54,14 @@ export const mapData = <
   );
 
   const mapInto = (target: Record<string, unknown>, source: unknown) =>
-    mapConfig.patches.forEach((patch) => {
-      if (isUnsafePath(patch.toPath)) return;
-      //@ts-expect-error - patches is narrowed per union member, not through the generic P
-      attempt(() => setValueByPath(target, patch.toPath, applyPatch(source, patch)), undefined);
-    });
+    (Array.isArray(mapConfig.patches) ? mapConfig.patches : []).forEach((patch) =>
+      // Everything that reads the patch is inside: a broken one costs itself only.
+      attempt(() => {
+        if (isUnsafePath(patch.toPath)) return;
+        //@ts-expect-error - patches is narrowed per union member, not through the generic P
+        setValueByPath(target, patch.toPath, applyPatch(source, patch));
+      }, undefined),
+    );
 
   if (mapConfig.type === "single") {
     mapInto(output.item!, rootData);
